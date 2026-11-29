@@ -11,6 +11,7 @@
       "tests": [
         "packages/mcp/src/index.test-d.ts",
         "packages/mcp/src/index.test.ts",
+        "packages/mcp/src/tool/create-mcp-tools.test.ts",
         "packages/mcp/src/tool/json-rpc-message.test.ts",
         "packages/mcp/src/tool/mcp-app-fingerprint.test.ts",
         "packages/mcp/src/tool/mcp-apps.test.ts",
@@ -30,6 +31,7 @@
         "packages/mcp/src/tool/oauth-discovery-runtime.test.ts",
         "packages/mcp/src/tool/oauth.test.ts",
         "packages/mcp/src/tool/types.test.ts",
+        "packages/mcp/src/tool/webmcp-transport.test.ts",
         "packages/mcp/src/util/oauth.util.test.ts"
       ]
     }
@@ -43,6 +45,7 @@
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPEventTypes.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPEventWebhook.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPEvents.swift",
+      "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPForwardedTool.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPHTTPHeaders.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPHTTPTransport.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
@@ -52,12 +55,15 @@
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthTypes.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPSSETransport.swift",
       "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPStdioTransport.swift",
-      "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPTypes.swift"
+      "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPTypes.swift",
+      "Packages/swift-ai-mcp/Sources/SwiftAIMCP/WebMCPTransport.swift"
     ],
     "tests": [
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/FixtureDownloadTransport.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPClientTestSupport.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPClientTests.swift",
+      "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPForwardedToolTests.swift",
+      "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPReleaseErrorTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPTransportStreamingTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPModernProtocolTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPMultiRoundTripTests.swift",
@@ -70,6 +76,7 @@
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPUpstream241Tests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPUpstreamParityNovember2026Tests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/TestSupport.swift",
+      "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/WebMCPTransportTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/Weekly20261101MCPTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/Weekly20261108OAuthTests.swift",
       "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/Weekly20261114MCPTests.swift",

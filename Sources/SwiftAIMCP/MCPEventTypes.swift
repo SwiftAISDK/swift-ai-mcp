@@ -4,6 +4,7 @@ import SwiftAITransport
 import SwiftAIProviderUtilities
 import SwiftAI
 
+let mcpEventsExtensionName = "io.modelcontextprotocol/events"
 
 public enum MCPEventDeliveryMode: String, Codable, Sendable {
     case webhook, poll, push

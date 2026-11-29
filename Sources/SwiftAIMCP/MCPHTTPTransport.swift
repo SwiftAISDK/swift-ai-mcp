@@ -5,13 +5,6 @@ import SwiftAIProviderUtilities
 import SwiftAI
 
 
-private func mcpSingleChunkStream(_ data: Data) -> AsyncThrowingStream<Data, Error> {
-    AsyncThrowingStream { continuation in
-        continuation.yield(data)
-        continuation.finish()
-    }
-}
-
 public struct MCPRequestOptions: Sendable {
     public var abortSignal: AIAbortSignal?
     public var timeoutMilliseconds: Int?
@@ -288,6 +281,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
                 extraHeaders: extraHeaders,
                 includeSessionID: !isInitializeRequest,
                 abortSignal: options?.abortSignal,
+                expectsRPCResponse: message["id"] != nil,
                 transport: streamingTransport
             )
             restartInboundSSEAfterAccepted(response.statusCode)
@@ -300,7 +294,8 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
             body: try encodeJSONBody(message),
             extraHeaders: extraHeaders,
             includeSessionID: !isInitializeRequest,
-            abortSignal: options?.abortSignal
+            abortSignal: options?.abortSignal,
+            expectsRPCResponse: message["id"] != nil
         )
         restartInboundSSEAfterAccepted(response.statusCode)
         return try await handleBufferedResponse(response, expectedID: message["id"]?.intValue)
@@ -341,6 +336,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         extraHeaders: [String: String] = [:],
         includeSessionID: Bool = true,
         abortSignal: AIAbortSignal? = nil,
+        expectsRPCResponse: Bool = false,
         triedAuth: Bool = false
     ) async throws -> AIHTTPResponse {
         try abortSignal?.throwIfAborted()
@@ -381,12 +377,17 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
                 extraHeaders: extraHeaders,
                 includeSessionID: includeSessionID,
                 abortSignal: abortSignal,
+                expectsRPCResponse: expectsRPCResponse,
                 triedAuth: true
             )
         }
-        if method == "POST", !(200..<300).contains(response.statusCode),
-           let json = try? response.jsonValue(), json["error"] != nil {
-            return response
+        if method == "POST", !(200..<300).contains(response.statusCode) {
+            throw postFailure(
+                statusCode: response.statusCode,
+                body: response.bodyText,
+                requestSessionID: requestSessionID,
+                expectsRPCResponse: expectsRPCResponse
+            )
         }
         if method == "GET", !(200..<300).contains(response.statusCode) {
             // The inbound SSE caller reports GET failures with upstream's
@@ -394,19 +395,8 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
             return response
         }
         guard (200..<300).contains(response.statusCode) else {
-            var message = method == "POST"
-                ? "MCP HTTP Transport Error: POSTing to endpoint (HTTP \(response.statusCode)): \(response.bodyText)"
-                : "MCP HTTP Transport Error: \(method) \(url.absoluteString) failed with HTTP \(response.statusCode): \(response.bodyText)"
-            if !isModernProtocol, method == "POST", response.statusCode == 404 {
-                if let requestSessionID {
-                    expireSessionID(requestSessionID)
-                    message += ". The MCP session expired. Create a new client without `initialSessionID` to start a fresh session"
-                } else {
-                    message += ". This server does not support HTTP transport. Try using `sse` transport instead"
-                }
-            }
             throw MCPClientError(
-                message: message,
+                message: "MCP HTTP Transport Error: \(method) \(url.absoluteString) failed with HTTP \(response.statusCode): \(response.bodyText)",
                 statusCode: response.statusCode,
                 url: url.absoluteString,
                 responseBody: response.bodyText
@@ -422,6 +412,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         extraHeaders: [String: String] = [:],
         includeSessionID: Bool = true,
         abortSignal: AIAbortSignal? = nil,
+        expectsRPCResponse: Bool = false,
         triedAuth: Bool = false,
         transport: any AIStreamingTransport
     ) async throws -> AIHTTPStreamResponse {
@@ -467,53 +458,62 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
                 extraHeaders: extraHeaders,
                 includeSessionID: includeSessionID,
                 abortSignal: abortSignal,
+                expectsRPCResponse: expectsRPCResponse,
                 triedAuth: true,
                 transport: transport
             )
         }
         if method == "POST", !(200..<300).contains(response.statusCode) {
             let responseBody = try await collectStreamData(response.body)
-            if let json = try? decodeJSONBody(responseBody), json["error"] != nil {
-                return AIHTTPStreamResponse(
-                    statusCode: response.statusCode,
-                    headers: response.headers,
-                    body: mcpSingleChunkStream(responseBody)
-                )
-            }
-            let responseBodyText = String(data: responseBody, encoding: .utf8)
-            var message = "MCP HTTP Transport Error: POSTing to endpoint (HTTP \(response.statusCode)): \(responseBodyText ?? "null")"
-            if !isModernProtocol, response.statusCode == 404 {
-                if let requestSessionID {
-                    expireSessionID(requestSessionID)
-                    message += ". The MCP session expired. Create a new client without `initialSessionID` to start a fresh session"
-                } else {
-                    message += ". This server does not support HTTP transport. Try using `sse` transport instead"
-                }
-            }
-            throw MCPClientError(
-                message: message,
+            throw postFailure(
                 statusCode: response.statusCode,
-                url: url.absoluteString,
-                responseBody: responseBodyText
+                body: String(data: responseBody, encoding: .utf8),
+                requestSessionID: requestSessionID,
+                expectsRPCResponse: expectsRPCResponse
             )
         }
         guard (200..<300).contains(response.statusCode) else {
-            var message = "MCP HTTP Transport Error: \(method) \(url.absoluteString) failed with HTTP \(response.statusCode)"
-            if !isModernProtocol, method == "POST", response.statusCode == 404 {
-                if let requestSessionID {
-                    expireSessionID(requestSessionID)
-                    message += ". The MCP session expired. Create a new client without `initialSessionID` to start a fresh session"
-                } else {
-                    message += ". This server does not support HTTP transport. Try using `sse` transport instead"
-                }
-            }
             throw MCPClientError(
-                message: message,
+                message: "MCP HTTP Transport Error: \(method) \(url.absoluteString) failed with HTTP \(response.statusCode)",
                 statusCode: response.statusCode,
                 url: url.absoluteString
             )
         }
         return response
+    }
+
+    private func postFailure(
+        statusCode: Int,
+        body: String?,
+        requestSessionID: String?,
+        expectsRPCResponse: Bool
+    ) -> MCPClientError {
+        if expectsRPCResponse, let body,
+           let payload = try? JSONDecoder().decode(JSONValue.self, from: Data(body.utf8)),
+           let response = try? MCPJSONRPC.validateMessage(payload),
+           let error = response["error"],
+           let message = error["message"]?.stringValue,
+           let code = error["code"]?.intValue {
+            return MCPClientError(
+                message: message,
+                code: code,
+                data: error["data"],
+                statusCode: statusCode,
+                url: url.absoluteString,
+                responseBody: body,
+                cause: MCPClientError(message: message, code: code, data: error["data"])
+            )
+        }
+        var message = "MCP HTTP Transport Error: POSTing to endpoint (HTTP \(statusCode)): \(body ?? "null")"
+        if !isModernProtocol, statusCode == 404 {
+            if let requestSessionID {
+                expireSessionID(requestSessionID)
+                message += ". The MCP session expired. Create a new client without `initialSessionID` to start a fresh session"
+            } else {
+                message += ". This server does not support HTTP transport. Try using `sse` transport instead"
+            }
+        }
+        return MCPClientError(message: message, statusCode: statusCode, url: url.absoluteString, responseBody: body)
     }
 
     private func commonHeaders(accept: String, hasBody: Bool, extraHeaders: [String: String], includeSessionID: Bool = true) async throws -> [String: String] {
@@ -578,7 +578,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         switch method {
         case "resources/read":
             name = message["params"]?["uri"]?.stringValue
-        case "tools/call", "prompts/get":
+        case "tools/call", "prompts/get", "events/subscribe", "events/unsubscribe", "events/poll", "events/stream":
             name = message["params"]?["name"]?.stringValue
         default:
             name = nil
@@ -802,7 +802,8 @@ actor MCPAuthorizationRecoveryCoordinator {
     }
 }
 /// Upstream `withUserAgentSuffix(headers, 'ai-sdk/<mcp version>', runtime)`.
-let mcpPackageUserAgent = "ai-sdk/2.0.102"
+let mcpPackageVersion = "2.0.106"
+let mcpPackageUserAgent = "ai-sdk/\(mcpPackageVersion)"
 
 func mcpWithUserAgentSuffix(_ headers: [String: String]) -> [String: String] {
     var output = headers

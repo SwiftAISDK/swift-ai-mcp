@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0
+## 1.5.0
 
-- Fail Streamable HTTP requests with an MCPClientError if the POST event stream ends or disconnects before the matching JSON-RPC response. Reviewed npm: @ai-sdk/mcp 2.0.99 to 2.0.102. Offline validation passed: node Scripts/test-packages.mjs (56 packages, 3672 owning tests and 1760 compatibility tests), generation, tooling, isolation, and version selection. See Docs/Archive/WeeklyUpstreamAudit20261122.md for retained gaps. Paid provider calls were skipped.
-  Compatibility: Source-compatible Streamable HTTP error correction. Requires SwiftAI Core 1.3.0 for the existing MCP tool title and metadata contract.
+- Use WebMCPTransport with an application-provided browser bridge, or create MCP tool declarations for calls executed outside the SDK. Connect to servers that advertise the MCP Events extension and accept signed webhook delivery IDs independently of event IDs. Failed HTTP POST calls preserve HTTP status, URL and response body alongside JSON-RPC error details. Reviewed npm @ai-sdk/mcp 2.0.102 to 2.0.106. Offline validation passed with 56 owning packages, 3839 reported owning tests, 1761 compatibility tests and 55 tooling tests. The source audit records matching-release changes and retained coverage gaps. Paid provider calls were skipped.
+  Compatibility: Existing Swift client selectors remain available. Forwarded tools have an executor-free typed representation with explicit executor binding for tool loops. The new browser bridge is additive.

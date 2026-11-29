@@ -121,7 +121,7 @@ public struct MCPEventWebhook: Sendable {
                 return AIHTTPResponse(statusCode: 204)
             }
             if let expiry = subscription.refreshBefore.flatMap(mcpEventDate), expiry <= now() { return AIHTTPResponse(statusCode: 410) }
-            guard let event = try? MCPEvent(json: json), event.name == subscription.name, event.eventId == messageID else { return AIHTTPResponse(statusCode: 400) }
+            guard let event = try? MCPEvent(json: json), event.name == subscription.name else { return AIHTTPResponse(statusCode: 400) }
             do { try await validatePayload?(subscription.definition, event.data) }
             catch { onError?(error); return AIHTTPResponse(statusCode: 400) }
             try await onEvent(info, event)

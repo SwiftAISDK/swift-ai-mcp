@@ -163,7 +163,7 @@ public struct MCPToolDefinition: Equatable, Hashable, Sendable {
     }
 }
 
-private func validatedMCPToolAnnotations(_ value: JSONValue?) throws -> JSONValue? {
+func validatedMCPToolAnnotations(_ value: JSONValue?) throws -> JSONValue? {
     guard let value else { return nil }
     guard let annotations = value.objectValue else {
         throw MCPClientError(message: "Expected MCP tool annotations to be an object.")

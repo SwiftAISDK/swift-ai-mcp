@@ -420,7 +420,8 @@ public actor MCPClient {
     private func applyDiscoverResult(_ result: JSONValue) throws {
         guard let supportedVersions = result["supportedVersions"]?.arrayValue?.compactMap(\.stringValue),
               result["supportedVersions"]?.arrayValue?.count == supportedVersions.count,
-              let capabilities = result["capabilities"]?.objectValue else {
+              let capabilities = result["capabilities"]?.objectValue,
+              capabilities["extensions"] == nil || capabilities["extensions"]?.objectValue != nil else {
             throw MCPClientError(message: "Server sent invalid protocol discovery result.")
         }
         guard supportedVersions.contains(protocolVersion) else {
@@ -443,13 +444,15 @@ public actor MCPClient {
     }
 
     private func applyInitializeResult(_ result: JSONValue) async throws {
-        guard let protocolVersion = result["protocolVersion"]?.stringValue else {
+        let capabilities = result["capabilities"] ?? .object([:])
+        guard let protocolVersion = result["protocolVersion"]?.stringValue,
+              capabilities["extensions"] == nil || capabilities["extensions"]?.objectValue != nil else {
             throw MCPClientError(message: "Server sent invalid initialize result.")
         }
         guard Self.supportedProtocolVersions.contains(protocolVersion) else {
             throw MCPClientError(message: "Server's protocol version is not supported: \(protocolVersion)")
         }
-        serverCapabilities = result["capabilities"] ?? .object([:])
+        serverCapabilities = capabilities
         protocolEra = .legacy
         self.protocolVersion = protocolVersion
         serverInfo = try MCPImplementation(json: result["serverInfo"] ?? .object([:]))
@@ -684,6 +687,11 @@ public actor MCPClient {
         // is treated as absent.
         switch serverCapabilities[capability] {
         case nil, .null?, .bool(false)?:
+            if capability == "events",
+               let eventsExtension = serverCapabilities["extensions"]?[mcpEventsExtensionName],
+               eventsExtension != .null {
+                return
+            }
             throw MCPClientError(message: "Server does not support \(capability)")
         default:
             return
@@ -810,67 +818,24 @@ public actor MCPClient {
     }
 
     private func tool(from definition: MCPToolDefinition, schema: MCPToolSchema? = nil) -> AITool {
-        var inputSchema = definition.inputSchema.objectValue ?? ["type": .string("object")]
-        if inputSchema["properties"] == nil {
-            inputSchema["properties"] = .object([:])
-        }
-        // Upstream always closes the converted dynamic schema, even when the
-        // server advertised `additionalProperties: true`.
-        inputSchema["additionalProperties"] = .bool(false)
-
-        let resolvedTitle = definition.title ?? definition.annotations?["title"]?.stringValue
-        var metadata: [String: JSONValue] = [
-            "clientName": .string(clientInfo.name),
-            "toolName": .string(definition.name)
-        ]
-        if let resolvedTitle {
-            metadata["title"] = .string(resolvedTitle)
-        }
-        if let annotations = definition.toolAnnotations {
-            metadata["annotations"] = annotations.jsonValue
-        }
-        // `McpProviderMetadata.app`: the normalized `_meta.ui` of an MCP App
-        // tool plus the app MIME type. Invalid app URIs omit the entry because
-        // this conversion API is non-throwing.
-        if let appMeta = try? MCPApps.toolMeta(from: definition), appMeta.resourceURI != nil,
-           var app = appMeta.rawValue.objectValue {
-            app["mimeType"] = .string(MCPApps.appMIMEType)
-            metadata["app"] = .object(app)
-        }
-        // Upstream `tool.metadata` is exactly `McpProviderMetadata`; the raw
-        // `_meta` stays available through the provider metadata below.
-        let toolMetadata = metadata
-        if let mcpMetadata = definition.metadata {
-            metadata["_meta"] = mcpMetadata
-        }
-
-        let outputSchema = schema?.outputSchema
-        var converted = AITool.dynamic(
-            name: definition.name,
-            description: definition.description,
-            parameters: schema?.inputSchema ?? .object(inputSchema),
-            providerMetadata: ["mcp": .object(metadata)],
-            toModelOutput: { context in
-                mcpToolModelOutput(from: context.output)
-            }
-        ) { [self] arguments, context in
+        // Existing connected conversion omits invalid app metadata on its
+        // nonthrowing path. Detached definitions validate it before conversion.
+        let tool = MCPForwardedTool(
+            definition: definition,
+            clientName: clientInfo.name,
+            appMeta: try? MCPApps.toolMeta(from: definition)
+        )
+        return tool.makeTool(schema: schema) { [self] arguments, context in
             // Like upstream, converted tools keep their client alive; the
             // client never retains its tools, so there is no cycle.
             try context.abortSignal?.throwIfAborted()
             let result = try await self.callTool(
                 name: definition.name,
                 arguments: arguments,
-                options: MCPRequestOptions(abortSignal: context.abortSignal)
+                options: context.abortSignal.map { MCPRequestOptions(abortSignal: $0) }
             )
-            return try mcpTypedToolOutput(result, outputSchema: outputSchema, toolName: definition.name)
-        } execute: { [self] arguments in
-            let result = try await self.callTool(name: definition.name, arguments: arguments)
-            return try mcpTypedToolOutput(result, outputSchema: outputSchema, toolName: definition.name)
+            return try mcpTypedToolOutput(result, outputSchema: schema?.outputSchema, toolName: definition.name)
         }
-        converted.dynamic = schema == nil
-        converted.title = resolvedTitle
-        converted.metadata = toolMetadata
-        return converted
     }
 }
 

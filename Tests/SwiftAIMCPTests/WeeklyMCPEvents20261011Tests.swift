@@ -95,6 +95,17 @@ struct WeeklyMCPEvents20261011Tests {
         try await unsupported.close()
     }
 
+    @Test func eventsCapabilityCanBeDeclaredUnderExtensions() async throws {
+        let transport = WeeklyEventTransport(
+            eventCapabilities: ["extensions": ["io.modelcontextprotocol/events": [:]]]
+        )
+        let client = try await MCPClient.connect(transport: transport)
+        let events = await client.experimentalEvents
+        #expect(try await events.list().events.count == 1)
+        #expect(await transport.methods() == ["server/discover", "events/list"])
+        try await client.close()
+    }
+
     @Test(arguments: ["http://localhost/events", "http://example.com/events", "https://user:password@app.example/events", "https://app.example/events#fragment", "ftp://127.0.0.1/events"])
     func unsafeCallbacksAreRejectedBeforeNetwork(_ address: String) async throws {
         let transport = WeeklyEventTransport()
@@ -185,7 +196,7 @@ struct WeeklyMCPEvents20261011Tests {
         }, onEvent: { _, _ in }, now: { weeklyEventNow })
         var missing = weeklyEventValue(); missing["data"] = [:]
         #expect(await handler.handle(try weeklySignedRequest(subscription, .object(missing))).statusCode == 400)
-        var mismatched = weeklyEventValue(); mismatched["eventId"] = "another"
+        var mismatched = weeklyEventValue(); mismatched["name"] = "other.event"
         #expect(await handler.handle(try weeklySignedRequest(subscription, .object(mismatched))).statusCode == 400)
         var get = try weeklySignedRequest(subscription, weeklyEventValue()); get.method = "GET"
         #expect(await handler.handle(get).statusCode == 405)
@@ -200,6 +211,25 @@ struct WeeklyMCPEvents20261011Tests {
         #expect(await probe.count == 1)
         subscription.refreshBefore = "2026-10-10T00:00:00Z"; await store.set(subscription)
         #expect(await handler.handle(try weeklySignedRequest(subscription, weeklyEventValue())).statusCode == 410)
+    }
+
+    @Test func signedWebhookMessageIDMayDifferFromEventID() async throws {
+        let store = WeeklyEventStore()
+        let subscription = weeklySubscription()
+        await store.set(subscription)
+        let deliveries = WeeklyEventCounter()
+        let handler = MCPEventWebhook(store: store, onEvent: { _, event in
+            #expect(event.eventId == "evt_1")
+            await deliveries.increment()
+        }, now: { weeklyEventNow })
+        let request = try weeklySignedRequest(
+            subscription, .object(weeklyEventValue()), messageID: "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W"
+        )
+        #expect(await handler.handle(request).statusCode == 204)
+        var tampered = request
+        tampered.headers["webhook-id"] = "evt_1"
+        #expect(await handler.handle(tampered).statusCode == 401)
+        #expect(await deliveries.count == 1)
     }
 
     @Test func managedAdapterBindsBeforeStartAndOwnsLifecycle() async throws {
@@ -236,12 +266,14 @@ private func weeklyEventValue(cursor: JSONValue? = nil) -> [String: JSONValue] {
 private func weeklySignedRequest(_ subscription: MCPEventSubscription, _ object: [String: JSONValue]) throws -> AIHTTPRequest {
     try weeklySignedRequest(subscription, .object(object))
 }
-private func weeklySignedRequest(_ subscription: MCPEventSubscription, _ value: JSONValue) throws -> AIHTTPRequest {
+private func weeklySignedRequest(
+    _ subscription: MCPEventSubscription, _ value: JSONValue, messageID: String = "evt_1"
+) throws -> AIHTTPRequest {
     let data = try JSONEncoder().encode(value)
     let timestamp = String(Int(weeklyEventNow.timeIntervalSince1970))
     let key = SymmetricKey(data: Data(base64Encoded: String(subscription.delivery.secret.dropFirst(6)))!)
-    let signature = Data(HMAC<SHA256>.authenticationCode(for: Data("evt_1.\(timestamp).".utf8) + data, using: key)).base64EncodedString()
-    return AIHTTPRequest(url: subscription.delivery.url, headers: ["content-type": "application/json; charset=utf-8", "webhook-id": "evt_1", "webhook-timestamp": timestamp, "webhook-signature": "v1,\(signature)", "X-MCP-Subscription-Id": subscription.id ?? "sub_1"], body: data)
+    let signature = Data(HMAC<SHA256>.authenticationCode(for: Data("\(messageID).\(timestamp).".utf8) + data, using: key)).base64EncodedString()
+    return AIHTTPRequest(url: subscription.delivery.url, headers: ["content-type": "application/json; charset=utf-8", "webhook-id": messageID, "webhook-timestamp": timestamp, "webhook-signature": "v1,\(signature)", "X-MCP-Subscription-Id": subscription.id ?? "sub_1"], body: data)
 }
 private actor WeeklyEventStore: MCPEventStore {
     private var values: [String: MCPEventSubscription] = [:]
@@ -265,9 +297,13 @@ private actor WeeklyEventTransport: MCPTransport {
     let beforeSubscribe: (@Sendable (JSONValue) async throws -> Void)?
     let paginate: Bool
     let repeatedCursor: Bool
-    let supportsEvents: Bool
-    init(beforeSubscribe: (@Sendable (JSONValue) async throws -> Void)? = nil, paginate: Bool = false, repeatedCursor: Bool = false, supportsEvents: Bool = true) {
-        self.beforeSubscribe = beforeSubscribe; self.paginate = paginate; self.repeatedCursor = repeatedCursor; self.supportsEvents = supportsEvents
+    let eventCapabilities: JSONValue
+    init(
+        beforeSubscribe: (@Sendable (JSONValue) async throws -> Void)? = nil, paginate: Bool = false,
+        repeatedCursor: Bool = false, supportsEvents: Bool = true, eventCapabilities: JSONValue = ["events": [:]]
+    ) {
+        self.beforeSubscribe = beforeSubscribe; self.paginate = paginate; self.repeatedCursor = repeatedCursor
+        self.eventCapabilities = supportsEvents ? eventCapabilities : [:]
     }
     func start() { started = true }
     func close() {}
@@ -281,7 +317,7 @@ private actor WeeklyEventTransport: MCPTransport {
         var result: [String: JSONValue] = ["resultType": "complete"]
         switch message["method"]?.stringValue {
         case "server/discover":
-            result["supportedVersions"] = ["2026-07-28"]; result["capabilities"] = supportsEvents ? ["events": [:]] : [:]
+            result["supportedVersions"] = ["2026-07-28"]; result["capabilities"] = eventCapabilities
         case "events/list":
             if repeatedCursor || (paginate && message["params"]?["cursor"] == nil) { result["events"] = []; result["nextCursor"] = "page_2" }
             else { result["events"] = .array([weeklyEventDefinition.rawValue]) }

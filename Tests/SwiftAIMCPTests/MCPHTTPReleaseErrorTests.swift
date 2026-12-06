@@ -103,7 +103,7 @@ import Testing
         let requests = await http.requests()
         #expect(requests.map { $0.headers["Mcp-Method"] } == methods.map(Optional.some))
         #expect(requests.map { $0.headers["Mcp-Name"] } == [nil] + Array(repeating: "incident.created", count: 4))
-        #expect(requests.allSatisfy { $0.headers["user-agent"]?.contains("ai-sdk/2.0.106") == true })
+        #expect(requests.allSatisfy { $0.headers["user-agent"]?.contains("ai-sdk/2.0.110") == true })
         try await transport.close()
     }
 }

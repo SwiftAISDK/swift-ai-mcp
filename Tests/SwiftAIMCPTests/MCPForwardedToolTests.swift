@@ -4,6 +4,22 @@ import SwiftAIProvider
 import Testing
 
 @Suite struct MCPForwardedToolTests {
+    @Test func convertsFailedMCPEnvelopesForTheModel() throws {
+        let charge = try #require(createMCPTools([.init(name: "charge", inputSchema: ["type": "object"])])["charge"])
+        let mixed: JSONValue = [["type": "text", "text": "Render failed"], ["type": "image", "data": "aGVsbG8=", "mimeType": "image/png"]]
+        let cases: [(JSONValue, JSONValue)] = [
+            (["content": [["type": "text", "text": "Payment failed: card declined"]], "isError": true], ["type": "error-text", "value": "Payment failed: card declined"]),
+            (["content": [["type": "text", "text": "Payment failed"], ["type": "text", "text": "Card declined"]], "isError": true], ["type": "error-text", "value": "Payment failed\nCard declined"]),
+            (["content": mixed, "_meta": ["requestId": "r-1"], "isError": true], ["type": "error-json", "value": mixed]),
+            (["content": [], "structuredContent": ["error": "city not found"], "isError": true], ["type": "error-json", "value": ["error": "city not found"]]),
+            (["content": [], "isError": true], ["type": "error-json", "value": .null]),
+            (["structuredContent": ["code": "CARD_DECLINED"], "isError": true], ["type": "error-json", "value": ["code": "CARD_DECLINED"]]),
+            (["toolResult": ["message": "legacy failure"], "isError": true], ["type": "error-json", "value": ["message": "legacy failure"]]),
+            (["isError": true, "code": 42], ["type": "json", "value": ["isError": true, "code": 42]]),
+        ]
+        for (output, expected) in cases { #expect(charge.toModelOutput(output) == expected) }
+    }
+
     @Test func createsDetachedToolsAndClosesSchemaWithoutChangingDefinitions() throws {
         let raw: JSONValue = [[
             "name": "getCart",

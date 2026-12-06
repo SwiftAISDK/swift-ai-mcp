@@ -9,6 +9,19 @@ func mcpToolModelOutput(from result: JSONValue) -> JSONValue {
     if let text = result.stringValue {
         return ["type": "text", "value": .string(text)]
     }
+    if result["isError"] == true {
+        if let content = result["content"]?.arrayValue {
+            let text = content.compactMap { $0["type"] == "text" ? $0["text"]?.stringValue : nil }
+            if !content.isEmpty && text.count == content.count {
+                return ["type": "error-text", "value": .string(text.joined(separator: "\n"))]
+            }
+            let payload: JSONValue = content.isEmpty ? (result["structuredContent"] ?? .null) : .array(content)
+            return ["type": "error-json", "value": payload]
+        }
+        if let payload = result["structuredContent"] ?? result["toolResult"] {
+            return ["type": "error-json", "value": payload]
+        }
+    }
     guard let content = result["content"]?.arrayValue else {
         return .object([
             "type": .string("json"),

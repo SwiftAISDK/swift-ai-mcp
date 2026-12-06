@@ -802,7 +802,7 @@ actor MCPAuthorizationRecoveryCoordinator {
     }
 }
 /// Upstream `withUserAgentSuffix(headers, 'ai-sdk/<mcp version>', runtime)`.
-let mcpPackageVersion = "2.0.106"
+let mcpPackageVersion = "2.0.110"
 let mcpPackageUserAgent = "ai-sdk/\(mcpPackageVersion)"
 
 func mcpWithUserAgentSuffix(_ headers: [String: String]) -> [String: String] {

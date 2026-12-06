@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "package": "swift-ai-mcp",
-  "version": "1.5.0",
-  "releaseID": "weekly-upstream-20261129",
+  "version": "1.5.1",
+  "releaseID": "weekly-upstream-20261206",
   "source": {
-    "commit": "7f1e3b6e828e63edba852168f3fbc7c2152de2ef",
-    "baseCommit": "7f1e3b6e828e63edba852168f3fbc7c2152de2ef",
+    "commit": "dc8154cc9d43964f83fbcb91c9378b3be992c0f9",
+    "baseCommit": "dc8154cc9d43964f83fbcb91c9378b3be992c0f9",
     "workingTree": false,
-    "inputsSHA256": "7b87daacc31cbe46864627971576e9bbc663756ee41617776d89e8f269e36151"
+    "inputsSHA256": "88a3578f186faee06c0e0a35568011f2f5dc3dace80922669b8772a51934a37a"
   },
   "dependencies": [
     {
@@ -17,27 +17,27 @@
   ],
   "changes": [
     {
-      "id": "weekly-upstream-20261129",
-      "notes": "Use WebMCPTransport with an application-provided browser bridge, or create MCP tool declarations for calls executed outside the SDK. Connect to servers that advertise the MCP Events extension and accept signed webhook delivery IDs independently of event IDs. Failed HTTP POST calls preserve HTTP status, URL and response body alongside JSON-RPC error details. Reviewed npm @ai-sdk/mcp 2.0.102 to 2.0.106. Offline validation passed with 56 owning packages, 3839 reported owning tests, 1761 compatibility tests and 55 tooling tests. The source audit records matching-release changes and retained coverage gaps. Paid provider calls were skipped.",
-      "compatibility": "Existing Swift client selectors remain available. Forwarded tools have an executor-free typed representation with explicit executor binding for tool loops. The new browser bridge is additive."
+      "id": "weekly-upstream-20261206",
+      "notes": "Forward error results with their error text or error JSON shape and preserve ordinary domain objects. Upstream evidence reviewed against @ai-sdk/mcp 2.0.110.",
+      "compatibility": "Correctness and wire metadata update within the existing public Swift API."
     }
   ],
   "canonicalDirectory": "Packages/swift-ai-mcp",
   "upstream": [
     {
       "name": "@ai-sdk/mcp",
-      "reviewedVersion": "2.0.106",
+      "reviewedVersion": "2.0.110",
       "ledgerKind": "provider",
-      "evidence": "`MCPClient`, `MCPHTTPTransport`, `MCPStdioTransport`, `MCPApps`, `MCPClientTests.swift`, `MCPOAuthTests.swift`, `MCPStdioTransportTests.swift`, `MCPModernProtocolTests.swift`; 2026-11-29 delta: Docs/Archive/WeeklyUpstreamAudit20261129.json",
+      "evidence": "`MCPClient`, `MCPHTTPTransport`, `MCPStdioTransport`, `MCPApps`, `MCPClientTests.swift`, `MCPOAuthTests.swift`, `MCPStdioTransportTests.swift`, `MCPModernProtocolTests.swift`; 2026-12-06 delta: Docs/Archive/WeeklyUpstreamAudit20261206.json",
       "reviewStatus": "imported-reviewed-with-gaps",
-      "archiveIntegrity": "sha512-/3ZwWBdLPqWAhAZPAL4h82+mYlOG+ryR7BI74t7t13ndyKIySVEbjltO3/SP4lEwUhkDlZhzz1yy6TP4ZnySRw==",
-      "sourceRef": "npm:@ai-sdk/mcp@2.0.106",
-      "testRef": "0411a13df36b20bf6c67c82c1056e99d0e48257b",
+      "archiveIntegrity": "sha512-SpisiD5LfXdwSV0PkC3bol+vQR4BsR+p/yZQwyfB+588ekS6KJh3bjGaCKjz+exJWDcPLUpPV25XC6+eM4L9QA==",
+      "sourceRef": "npm:@ai-sdk/mcp@2.0.110",
+      "testRef": "e09573d2b8cf418dc03fe5f2a70ee4278ab2a864",
       "testRefRelationship": "matching-release",
       "contractFamilies": [
         "MCPClient"
       ],
-      "contractReview": "2026-11-29 examined published source, wire and declaration changes against the exact release test files. See Docs/Archive/WeeklyUpstreamAudit20261129.json for translated cases, unchanged coverage and limits."
+      "contractReview": "Reviewed the published archive and the matching-release behavior delta. The referenced audit records current translations and retained historical coverage limits."
     }
   ],
   "note": "Independent port. Imported test refs and contract review gaps retain their original status; export is not new upstream parity proof.",
@@ -72,7 +72,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientHelpers.swift",
-      "sha256": "44b9be51a9e205bc0f41f906ac07de7a10eef4a5ab2ba4326581ed7219124f11"
+      "sha256": "5a75ca947a216d14e35e5a09dcc358a8642f11f3c8d74def0664b1bf267f3684"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPEventAdapter.swift",
@@ -100,7 +100,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPHTTPTransport.swift",
-      "sha256": "4150de00f7543a52f6273795d9223e116bb0b170d56ee3afadd7778cf56e8d21"
+      "sha256": "aaee9448ec71c42bee91a026e2cbc2bfad83e0d730cd1e78b27e6a0b9068207e"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
@@ -152,11 +152,11 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPForwardedToolTests.swift",
-      "sha256": "b46b8e47849e15095af35f85c96a2fa2616f6ab84a8154fd2f22216031dd563f"
+      "sha256": "2165ed2ab59c8fe6846e8304943e50dc365c876640d14bf83c07faaeb05faa72"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPReleaseErrorTests.swift",
-      "sha256": "7e2d0ca44ddf21cf071a6086f0d2cec90cb4a08d663de61f269067f9213279b9"
+      "sha256": "8fcd5ddd37148185d7562e19bebe64568907a4f9cb06ad38d955b15f58b0d958"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPTransportStreamingTests.swift",

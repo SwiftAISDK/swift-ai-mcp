@@ -113,6 +113,60 @@ private actor NotificationTransport: MCPTransport {
     }
 }
 
+private final class ManualRequestTiming: @unchecked Sendable {
+    private struct Sleeper {
+        let deadline: UInt64
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
+    private let lock = NSLock()
+    private var instant: UInt64 = 0
+    private var sleepers: [UUID: Sleeper] = [:]
+
+    var timing: MCPRequestTiming {
+        MCPRequestTiming(now: { self.now }, sleep: { try await self.sleep($0) })
+    }
+
+    var now: UInt64 { lock.withLock { instant } }
+
+    private func sleep(_ duration: UInt64) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.withLock {
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        sleepers[id] = Sleeper(deadline: instant + duration, continuation: continuation)
+                    }
+                }
+            }
+        } onCancel: {
+            let sleeper = self.lock.withLock { self.sleepers.removeValue(forKey: id) }
+            sleeper?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    func waitForSleep(until deadline: UInt64) async throws {
+        for _ in 0..<2_000 {
+            if lock.withLock({ sleepers.values.contains { $0.deadline == deadline } }) { return }
+            // This wait only synchronizes task startup. It cannot advance MCP time.
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        throw MCPClientError(message: "Timer was not scheduled for \(deadline)ns")
+    }
+
+    func advance(to deadline: UInt64) {
+        let ready = lock.withLock {
+            precondition(deadline >= instant)
+            instant = deadline
+            let ids = sleepers.filter { $0.value.deadline <= instant }.keys
+            return ids.compactMap { sleepers.removeValue(forKey: $0) }
+        }
+        for sleeper in ready { sleeper.continuation.resume() }
+    }
+}
+
 private func expectMCPFailure<T>(_ message: String, _ operation: () async throws -> T) async throws {
     do {
         _ = try await operation()
@@ -262,32 +316,61 @@ struct MCPNotificationTests {
     @Test func resetInactivityTimeoutAndEnforceTotal() async throws {
         let transport = NotificationTransport()
         let client = try await MCPClient.connect(transport: transport)
-        for maximum in [350, 250] {
-            let call = Task {
-                try await client.callTool(name: "progress-tool", options: .init(
-                    timeoutMilliseconds: 100, maxTotalTimeoutMilliseconds: maximum, onProgress: { _ in },
-                    resetTimeoutOnProgress: true
-                ))
+        let clock = ManualRequestTiming()
+        let received = NotificationLog<Double>()
+
+        try await MCPRequestTiming.$active.withValue(clock.timing) {
+            for (index, maximum) in [350, 250].enumerated() {
+                let start = clock.now
+                func time(_ milliseconds: UInt64) -> UInt64 { start + milliseconds * 1_000_000 }
+                let call = Task {
+                    try await client.callTool(name: "progress-tool", options: .init(
+                        timeoutMilliseconds: 100, maxTotalTimeoutMilliseconds: maximum,
+                        onProgress: { if index == 0 { received.append($0.progress) } },
+                        resetTimeoutOnProgress: true
+                    ))
+                }
+                defer { call.cancel() }
+                let request = try await transport.pending(index)
+                let id = try #require(request["id"])
+                try await clock.waitForSleep(until: time(UInt64(maximum)))
+
+                func emitProgress(_ step: Int) async {
+                    await transport.emit(["jsonrpc": "2.0", "method": "notifications/progress",
+                                          "params": ["progressToken": id, "progress": .number(Double(step)), "total": 3]])
+                }
+
+                try await clock.waitForSleep(until: time(100))
+                clock.advance(to: time(70))
+                await emitProgress(1)
+                clock.advance(to: time(100))
+                try await clock.waitForSleep(until: time(170))
+
+                clock.advance(to: time(140))
+                await emitProgress(2)
+                clock.advance(to: time(170))
+                try await clock.waitForSleep(until: time(240))
+
+                clock.advance(to: time(210))
+                if maximum == 350 {
+                    await transport.finish(try #require(id.intValue), result: ["resultType": "complete", "content": [["type": "text", "text": "finished"]]])
+                    #expect(try await call.value.content.first?["text"] == "finished")
+                    try await received.waitForCount(2)
+                    #expect(received.snapshot() == [1, 2])
+                } else {
+                    await emitProgress(3)
+                    clock.advance(to: time(240))
+                    try await clock.waitForSleep(until: time(310))
+                    clock.advance(to: time(250))
+                    try await expectMCPFailure("Request timed out after 250ms") { try await call.value }
+                }
             }
-            let request = try await transport.pending(maximum == 350 ? 0 : 1)
-            let id = try #require(request["id"])
-            for step in 1...3 {
-                try await Task.sleep(nanoseconds: 70_000_000)
-                if step == 3 && maximum == 350 { break }
-                await transport.emit(["jsonrpc": "2.0", "method": "notifications/progress",
-                                      "params": ["progressToken": id, "progress": .number(Double(step)), "total": 3]])
-            }
-            if maximum == 350 {
-                await transport.finish(try #require(id.intValue), result: ["resultType": "complete", "content": [["type": "text", "text": "done"]]])
-                #expect(try await call.value.content.first?["text"] == "done")
-            } else {
-                try await expectMCPFailure("Request timed out after 250ms") { try await call.value }
+            for options in [MCPRequestOptions(timeoutMilliseconds: 0, resetTimeoutOnProgress: true),
+                            MCPRequestOptions(timeoutMilliseconds: 100, maxTotalTimeoutMilliseconds: 0, resetTimeoutOnProgress: true)] {
+                try await expectMCPFailure("Request timed out after 0ms") { try await client.callTool(name: "zero-timeout", options: options) }
             }
         }
-        for options in [MCPRequestOptions(timeoutMilliseconds: 0, resetTimeoutOnProgress: true),
-                        MCPRequestOptions(timeoutMilliseconds: 100, maxTotalTimeoutMilliseconds: 0, resetTimeoutOnProgress: true)] {
-            try await expectMCPFailure("Request timed out after 0ms") { try await client.callTool(name: "zero-timeout", options: options) }
-        }
+
         #expect(await transport.sent.count == 2)
         try await client.close()
     }

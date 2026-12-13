@@ -209,21 +209,38 @@ final class MCPCancelledRequests: @unchecked Sendable {
     }
 }
 
+/// Time source for the request deadlines, scoped to the calling task.
+struct MCPRequestTiming: Sendable {
+    let now: @Sendable () -> UInt64
+    let sleep: @Sendable (UInt64) async throws -> Void
+
+    @TaskLocal static var active = MCPRequestTiming(
+        now: { DispatchTime.now().uptimeNanoseconds },
+        sleep: { try await Task.sleep(nanoseconds: $0) }
+    )
+}
+
 /// Reset only the inactivity deadline. The outer total timeout stays fixed.
 final class MCPProgressClock: @unchecked Sendable {
     private let lock = NSLock()
-    private var lastUpdate = DispatchTime.now().uptimeNanoseconds
+    private let now: @Sendable () -> UInt64
+    private var lastUpdate: UInt64
+
+    init(now: @escaping @Sendable () -> UInt64) {
+        self.now = now
+        lastUpdate = now()
+    }
 
     func reset() {
         lock.lock()
-        lastUpdate = DispatchTime.now().uptimeNanoseconds
+        lastUpdate = now()
         lock.unlock()
     }
 
     func remaining(_ duration: UInt64) -> UInt64 {
         lock.lock()
         defer { lock.unlock() }
-        let elapsed = DispatchTime.now().uptimeNanoseconds - lastUpdate
+        let elapsed = now() - lastUpdate
         return duration - min(duration, elapsed)
     }
 }

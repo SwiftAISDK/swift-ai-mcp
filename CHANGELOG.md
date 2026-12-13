@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.0
+## 1.6.1
 
-- Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28.
-  Compatibility: Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded.
+- Exercise the 100 ms inactivity reset and fixed total limit with controlled time, matching the @ai-sdk/mcp 2.0.115 fake-timer scenario.
+  Compatibility: Retains all 1.6.0 protocol changes, production timeout behavior, and the Core 1.3.0 minimum.

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "package": "swift-ai-mcp",
-  "version": "1.6.0",
-  "releaseID": "weekly-upstream-20261213",
+  "version": "1.6.1",
+  "releaseID": "mcp-progress-timeout-recovery-20261213",
   "source": {
-    "commit": "3952c6803df060bf4bbf729b0908717f1228a11b",
-    "baseCommit": "3952c6803df060bf4bbf729b0908717f1228a11b",
+    "commit": "8fa7ea8ba68fa46dd91879835d28bb55d0910aaf",
+    "baseCommit": "8fa7ea8ba68fa46dd91879835d28bb55d0910aaf",
     "workingTree": false,
-    "inputsSHA256": "f7b6b85f01b82b790b836c46ecfdfcb546ac740f0ac3cef007baba4143dfd606"
+    "inputsSHA256": "7dfbf5ae61eb072b907451c0ebaa4c578c412fce269b01c900a66d76ad9a69e1"
   },
   "dependencies": [
     {
@@ -17,9 +17,9 @@
   ],
   "changes": [
     {
-      "id": "weekly-upstream-20261213",
-      "notes": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28.",
-      "compatibility": "Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
+      "id": "mcp-progress-timeout-recovery-20261213",
+      "notes": "Exercise the 100 ms inactivity reset and fixed total limit with controlled time, matching the @ai-sdk/mcp 2.0.115 fake-timer scenario.",
+      "compatibility": "Retains all 1.6.0 protocol changes, production timeout behavior, and the Core 1.3.0 minimum."
     }
   ],
   "canonicalDirectory": "Packages/swift-ai-mcp",
@@ -68,7 +68,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientActor.swift",
-      "sha256": "340a7c28beb4ea8414113824de68546928636a113c45ac1e91747abfb8f1136f"
+      "sha256": "fd4ec7578ec89c428329f59046534d100a0d003c2f4d61d83b91a5a1af10d190"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientHelpers.swift",
@@ -104,7 +104,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPNotifications.swift",
-      "sha256": "35003a141a26b5386cb81b2e3944c247200119372b70c6f5f83681cb59566156"
+      "sha256": "5fdfff6f20710ad8ffa764f420c924069976c6c61ad6e8b7e4796ea605e778cd"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
@@ -176,7 +176,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPNotificationTests.swift",
-      "sha256": "9d7514633131ac63ea928802e61076988460b8179027aeaa1f789e59753f3d10"
+      "sha256": "77eb52f72cfd464dc9a294def7f1f2c9c818c1ce97b7e5ed0a76c8f651f294b1"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPOAuth2026Tests.swift",

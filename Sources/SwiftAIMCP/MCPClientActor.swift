@@ -1149,7 +1149,8 @@ private func mcpRunWithRequestOptions<Value: Sendable>(
 
     let timeoutController = timeout.map { _ in AIAbortController() }
     let combinedSignal = mergeAbortSignals(externalSignal, timeoutController?.signal)
-    let clock = options?.resetTimeoutOnProgress == true && timeout != nil ? MCPProgressClock() : nil
+    let timing = MCPRequestTiming.active
+    let clock = options?.resetTimeoutOnProgress == true && timeout != nil ? MCPProgressClock(now: timing.now) : nil
     let effectiveOptions: MCPRequestOptions = {
         var copy = MCPRequestOptions(abortSignal: combinedSignal, transportHeaders: options?.transportHeaders)
         copy.onProgress = options?.onProgress
@@ -1170,10 +1171,10 @@ private func mcpRunWithRequestOptions<Value: Sendable>(
                         while true {
                             let remaining = clock.remaining(duration)
                             if remaining == 0 { break }
-                            try await Task.sleep(nanoseconds: remaining)
+                            try await timing.sleep(remaining)
                         }
                     } else {
-                        try await Task.sleep(nanoseconds: duration)
+                        try await timing.sleep(duration)
                     }
                     try Task.checkCancellation()
                     let message = timeoutMessage(timeout)

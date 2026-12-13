@@ -920,6 +920,9 @@ public extension MCPOAuthProvider {
 
 
 public protocol MCPTransport: Sendable {
+    var sendsCancellationNotification: Bool { get }
+    var dropsAbortedResponses: Bool { get }
+    func setInboundHandler(_ handler: MCPInboundHandler?) async
     var supportsProtocolVersionDiscovery: Bool { get }
     /// HTTP transports wait for discovery within the initialization deadline.
     var waitsForProtocolVersionDiscovery: Bool { get }
@@ -934,6 +937,9 @@ public protocol MCPTransport: Sendable {
 }
 
 public extension MCPTransport {
+    var sendsCancellationNotification: Bool { false }
+    var dropsAbortedResponses: Bool { false }
+    func setInboundHandler(_ handler: MCPInboundHandler?) async {}
     var supportsProtocolVersionDiscovery: Bool { false }
     var waitsForProtocolVersionDiscovery: Bool { false }
     var supportsMCPToolParameterHeaders: Bool { false }

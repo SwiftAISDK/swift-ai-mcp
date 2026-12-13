@@ -52,6 +52,201 @@ public actor MCPClient {
     private var toolHeaderBindings: [String: [MCPToolHeaderBinding]] = [:]
     private var toolCallRetryInitialDelayMilliseconds = 2_000
 
+    // Serialize each observer independently. In particular a handler may
+    // await another RPC on the very same stdio or SSE connection.
+    private final class Observer<Event: Sendable> {
+        private var tail: Task<Void, Never>?
+        private let callback: @Sendable (Event) async throws -> Void
+        private let report: (@Sendable (any Error) -> Void)?
+
+        init(_ callback: @escaping @Sendable (Event) async throws -> Void, report: (@Sendable (any Error) -> Void)?) {
+            self.callback = callback
+            self.report = report
+        }
+
+        func deliver(_ event: Event) {
+            tail = Task { [previous = tail, callback, report] in
+                await previous?.value
+                do { try await callback(event) } catch { report?(error) }
+            }
+        }
+    }
+
+    private struct Subscription {
+        let controller = AIAbortController()
+        let completion = MCPSubscriptionCompletion()
+        let handler: Observer<MCPSubscriptionNotification>
+        var waiting: CheckedContinuation<MCPSubscription, Error>?
+        var timer: Task<Void, Never>?
+        var registration: AIAbortHandlerRegistration?
+    }
+
+    private var subscriptions: [Int: Subscription] = [:]
+    private var notifications: [(id: UUID, handler: Observer<JSONValue>)] = []
+    private var progress: [Int: (callback: Observer<MCPProgressNotificationParams>, clock: MCPProgressClock?, signal: AIAbortSignal?)] = [:]
+    private let cancelled = MCPCancelledRequests()
+
+    /// Receives all notifications, including progress, acknowledgments and
+    /// unknown extension methods. Calling the returned closure unregisters it.
+    @discardableResult
+    public func onNotification(_ handler: @escaping MCPNotificationHandler) -> @Sendable () async -> Void {
+        let id = UUID()
+        notifications.append((id, Observer(handler, report: onUncaughtError)))
+        return { [weak self] in await self?.removeObserver(id) }
+    }
+
+    private func removeObserver(_ id: UUID) {
+        notifications.removeAll { $0.id == id }
+    }
+
+    private func receive(_ message: JSONValue) async {
+        guard !isClosed else { return }
+        guard let method = message["method"]?.stringValue else {
+            if let id = mcpNotificationID(message["id"]), cancelled.consume(id) { return }
+            onUncaughtError?(MCPClientError(message: "Protocol error: Received a response for an unknown message ID"))
+            return
+        }
+        let params = message["params"] ?? .object([:])
+        switch method {
+        case "notifications/progress":
+            if let event = try? MCPProgressNotificationParams(json: params),
+               let id = event.progressToken.doubleValue.flatMap(Int.init(exactly:)),
+               let entry = progress[id], entry.signal?.isAborted != true {
+                entry.clock?.reset()
+                entry.callback.deliver(event)
+            }
+        case "notifications/cancelled":
+            if let event = try? MCPCancelledNotificationParams(json: params),
+               let id = mcpNotificationID(event.requestID), subscriptions[id] != nil {
+                let message = "Subscription was cancelled by server" + (event.reason.map { ": \($0)" } ?? "")
+                await endSubscription(id, reason: event.reason, rejection: MCPClientError(message: message), cancelledByPeer: true)
+            }
+        case "notifications/subscriptions/acknowledged":
+            if let event = try? MCPSubscriptionsAcknowledgedNotificationParams(json: params),
+               let id = mcpNotificationID(event.subscriptionID), let entry = subscriptions[id] {
+                if let waiting = entry.waiting {
+                    entry.timer?.cancel()
+                    subscriptions[id]?.timer = nil
+                    subscriptions[id]?.waiting = nil
+                    waiting.resume(returning: MCPSubscription(
+                        id: id, notifications: event.notifications, completion: entry.completion,
+                        cancel: { await self.cancelSubscription(id, reason: nil) }
+                    ))
+                } else {
+                    onUncaughtError?(MCPClientError(message: "Received duplicate acknowledgment for subscription \(id)"))
+                }
+            }
+        default:
+            if let event = try? MCPSubscriptionNotification(json: message),
+               let id = mcpNotificationID(event.subscriptionID), let entry = subscriptions[id] {
+                if entry.waiting != nil {
+                    onUncaughtError?(MCPClientError(message: "Received \(method) before acknowledgment for subscription \(id)"))
+                } else {
+                    entry.handler.deliver(event)
+                }
+            }
+        }
+        for observer in notifications {
+            observer.handler.deliver(message)
+        }
+    }
+
+    /// Returns after acknowledgment. Only that handshake uses the request
+    /// deadline. The transport request stays open until a terminal response.
+    public func subscribe(
+        notifications: MCPSubscriptionFilter,
+        options: MCPRequestOptions? = nil,
+        onNotification: @escaping @Sendable (MCPSubscriptionNotification) async throws -> Void
+    ) async throws -> MCPSubscription {
+        guard !isClosed else { throw MCPClientError(message: "Attempted to send a request from a closed client") }
+        guard protocolEra == .modern else {
+            throw MCPClientError(message: "subscriptions/listen requires MCP protocol version 2026-07-28")
+        }
+        guard options?.abortSignal?.isAborted != true else { throw MCPClientError(message: "Request was aborted") }
+        let timeout = options?.effectiveTimeoutMilliseconds
+        if let timeout, timeout <= 0 { throw MCPClientError(message: "Request timed out after \(timeout)ms") }
+        let id = requestID
+        requestID += 1
+        let request = JSONValue.object([
+            "jsonrpc": "2.0", "id": .number(Double(id)), "method": "subscriptions/listen",
+            "params": modernRequestParams(from: ["notifications": notifications.rawValue])
+        ])
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                var entry = Subscription(handler: Observer(onNotification, report: onUncaughtError), waiting: continuation)
+                let signal = entry.controller.signal
+                entry.registration = options?.abortSignal?.addAbortHandler { [weak self] reason in
+                    Task { await self?.cancelSubscription(id, reason: reason) }
+                }
+                if let timeout {
+                    entry.timer = Task { [weak self] in
+                        do {
+                            try await Task.sleep(nanoseconds: mcpNanoseconds(timeout))
+                            await self?.expireSubscription(id, timeout: timeout)
+                        } catch {}
+                    }
+                }
+                subscriptions[id] = entry
+                Task { [transport] in
+                    do {
+                        try signal.throwIfAborted()
+                        let reply = try await transport.request(request, options: .init(abortSignal: signal))
+                        guard let entry = subscriptions[id] else { return }
+                        if let error = reply["error"] {
+                            throw MCPClientError(message: error["message"]?.stringValue ?? "Unknown MCP error.",
+                                                 code: error["code"]?.intValue, data: error["data"])
+                        }
+                        guard entry.waiting == nil else {
+                            throw MCPClientError(message: "Server closed subscription before sending acknowledgment")
+                        }
+                        guard mcpNotificationID(reply["id"]) == id else {
+                            throw MCPClientError(message: "Unexpected subscription response id")
+                        }
+                        _ = try MCPSubscriptionsListenResult(json: reply["result"] ?? .null)
+                        await endSubscription(id, graceful: true)
+                    } catch {
+                        await endSubscription(id, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelSubscription(id, reason: nil) }
+        }
+    }
+
+    private func expireSubscription(_ id: Int, timeout: Int) async {
+        guard subscriptions[id]?.waiting != nil else { return }
+        let error = MCPClientError(message: "Request timed out after \(timeout)ms")
+        await endSubscription(id, reason: error.message, error: error, sendCancellation: true)
+    }
+
+    private func cancelSubscription(_ id: Int, reason: String?) async {
+        let message = subscriptions[id]?.waiting == nil ? reason ?? "Subscription closed by client" : reason
+        await endSubscription(id, reason: message, rejection: MCPClientError(message: "Request was aborted"), sendCancellation: true)
+    }
+
+    private func endSubscription(
+        _ id: Int, graceful: Bool = false, reason: String? = nil, error: (any Error)? = nil,
+        rejection: MCPClientError? = nil, sendCancellation: Bool = false, cancelledByPeer: Bool = false
+    ) async {
+        guard let entry = subscriptions.removeValue(forKey: id) else { return }
+        entry.timer?.cancel()
+        entry.registration?.cancel()
+        if (sendCancellation || cancelledByPeer) && !transport.dropsAbortedResponses { cancelled.record(id) }
+        entry.controller.abort(reason: reason)
+        entry.waiting?.resume(throwing: error ?? rejection ?? MCPClientError(message: "Connection closed"))
+        await entry.completion.resolve(.init(graceful: graceful, reason: reason, error: error))
+        if sendCancellation { await sendCancellationNotification(id, reason: reason) }
+    }
+
+    private func sendCancellationNotification(_ id: Int, reason: String?) async {
+        guard !isClosed, transport.sendsCancellationNotification else { return }
+        try? await transport.notify([
+            "jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": .object(["requestId": .number(Double(id)), "reason": reason.map(JSONValue.string)])
+        ])
+    }
+
     private init(
         transport: any MCPTransport,
         clientName: String,
@@ -137,10 +332,16 @@ public actor MCPClient {
     }
 
     public func close() async throws {
-        await transport.setRequestHandler(nil)
         guard !isClosed else { return }
         isClosed = true
         closeController.abort(reason: "Connection closed")
+        await transport.setRequestHandler(nil)
+        await transport.setInboundHandler(nil)
+        notifications.removeAll()
+        progress.removeAll()
+        for id in Array(subscriptions.keys) {
+            await endSubscription(id, error: MCPClientError(message: "Connection closed"))
+        }
         try await transport.close()
     }
 
@@ -172,15 +373,24 @@ public actor MCPClient {
     }
 
     public func tools() async throws -> [String: AITool] {
+        toolsFromDefinitions(try await allToolDefinitions())
+    }
+
+    private func allToolDefinitions() async throws -> MCPListToolsResult {
         var definitions = try await listTools()
         var allTools = definitions.tools
-
-        while let nextCursor = definitions.nextCursor {
-            definitions = try await listTools(cursor: nextCursor)
+        var cursors = Set<String>()
+        while let cursor = definitions.nextCursor {
+            guard cursors.insert(cursor).inserted else {
+                throw MCPClientError(message: "Repeated MCP tools pagination cursor")
+            }
+            guard cursors.count < 100 else {
+                throw MCPClientError(message: "MCP tools pagination exceeded 100 pages. Paginate manually with listTools(cursor:) and toolsFromDefinitions(_:).")
+            }
+            definitions = try await listTools(cursor: cursor)
             allTools.append(contentsOf: definitions.tools)
         }
-
-        return toolsFromDefinitions(MCPListToolsResult(tools: allTools))
+        return MCPListToolsResult(tools: allTools)
     }
 
     public func toolsFromDefinitions(_ definitions: MCPListToolsResult) -> [String: AITool] {
@@ -194,15 +404,7 @@ public actor MCPClient {
     /// output schema is supplied, successful results are replaced by their
     /// validated `structuredContent` (or parsed first text content).
     public func tools(schemas: [String: MCPToolSchema]) async throws -> [String: AITool] {
-        var definitions = try await listTools()
-        var allTools = definitions.tools
-
-        while let nextCursor = definitions.nextCursor {
-            definitions = try await listTools(cursor: nextCursor)
-            allTools.append(contentsOf: definitions.tools)
-        }
-
-        return toolsFromDefinitions(MCPListToolsResult(tools: allTools), schemas: schemas)
+        toolsFromDefinitions(try await allToolDefinitions(), schemas: schemas)
     }
 
     public func toolsFromDefinitions(_ definitions: MCPListToolsResult, schemas: [String: MCPToolSchema]) -> [String: AITool] {
@@ -321,6 +523,9 @@ public actor MCPClient {
         do {
             if externalSignal?.isAborted == true {
                 throw MCPClientError(message: "MCP client initialization was aborted")
+            }
+            await transport.setInboundHandler { [weak self] message in
+                await self?.receive(message)
             }
             await transport.setRequestHandler { [weak self] request in
                 guard let self else {
@@ -540,7 +745,7 @@ public actor MCPClient {
             abortMessage: "Request was aborted",
             abortError: { [closed = closeController.signal] in MCPClientError(message: closed.isAborted ? "Connection closed" : "Request was aborted") }
         ) { effectiveOptions in
-            try await self.requestRounds(method: method, params: params, options: effectiveOptions, roundTimeout: options?.timeoutMilliseconds)
+            try await self.requestRounds(method: method, params: params, options: effectiveOptions, requestOptions: options)
         }
     }
 
@@ -551,14 +756,19 @@ public actor MCPClient {
 
     /// Continuations always rebuild from the original request. Answers and
     /// opaque state from an earlier round never leak into a later one.
-    private func requestRounds(method: String, params: JSONValue?, options: MCPRequestOptions, roundTimeout: Int?) async throws -> JSONValue {
+    private func requestRounds(method: String, params: JSONValue?, options: MCPRequestOptions, requestOptions: MCPRequestOptions?) async throws -> JSONValue {
         var nextParams = params?.objectValue ?? [:]
         for round in 0...10 {
             let callParams = nextParams
             let outcome: InputRound
             do {
                 outcome = try await mcpRunWithRequestOptions(
-                    MCPRequestOptions(abortSignal: options.abortSignal, timeoutMilliseconds: roundTimeout),
+                    MCPRequestOptions(
+                        abortSignal: options.abortSignal,
+                        timeoutMilliseconds: requestOptions?.timeoutMilliseconds,
+                        onProgress: requestOptions?.onProgress,
+                        resetTimeoutOnProgress: requestOptions?.resetTimeoutOnProgress ?? false
+                    ),
                     timeoutMessage: { "Request timed out after \($0)ms" },
                     abortMessage: "Request was aborted",
                     abortError: { [closed = closeController.signal] in MCPClientError(message: closed.isAborted ? "Connection closed" : "Request was aborted") }
@@ -588,17 +798,39 @@ public actor MCPClient {
         try Task.checkCancellation(); try options.abortSignal?.throwIfAborted()
         guard !isClosed else { throw MCPClientError(message: "MCP client closed during request.") }
         let id = requestID; requestID += 1
-        let prepared = modernRequestParams(from: originalParams == nil && params.isEmpty ? nil : .object(params))
+        var prepared = modernRequestParams(from: originalParams == nil && params.isEmpty ? nil : .object(params))
+        if let callback = options.onProgress {
+            var object = prepared?.objectValue ?? [:]
+            var metadata = object["_meta"]?.objectValue ?? [:]
+            metadata["progressToken"] = .number(Double(id))
+            object["_meta"] = .object(metadata)
+            prepared = .object(object)
+            progress[id] = (Observer(callback, report: onUncaughtError), options.progressClock, options.abortSignal)
+        }
+        defer { progress[id] = nil }
         let message = JSONValue.object(["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": prepared])
         var requestOptions = options
         requestOptions.transportHeaders = try toolRequestHeaders(method: method, params: prepared)
-        let response = try await transport.request(message, options: requestOptions)
+        let response: JSONValue
+        do {
+            let dropsReplies = transport.dropsAbortedResponses
+            let registration = options.abortSignal?.addAbortHandler { [weak self, cancelled, closed = closeController.signal] reason in
+                guard !closed.isAborted else { return }
+                if !dropsReplies { cancelled.record(id) }
+                Task { await self?.sendCancellationNotification(id, reason: reason) }
+            }
+            defer { registration?.cancel() }
+            response = try await transport.request(message, options: requestOptions)
+        }
+        progress[id] = nil
+        try options.abortSignal?.throwIfAborted()
         let value = try result(from: response, expectedID: id)
         guard protocolEra == .modern, value["resultType"]?.stringValue == "input_required" else { return .complete(value) }
         guard ["tools/call", "resources/read", "prompts/get"].contains(method) else {
             throw MCPClientError(message: "Input-required results are not supported for \(method) on protocol \(protocolVersion)")
         }
         guard round < 10 else { throw MCPClientError(message: "Request still requires input after 10 rounds") }
+        options.progressClock?.reset()
         let state = value["requestState"]
         let input = value["inputRequests"]
         guard (state == nil || state?.stringValue != nil), (input == nil || input?.objectValue != nil), input != nil || state != nil else {
@@ -893,6 +1125,11 @@ private final class MCPRequestRace<Value: Sendable>: @unchecked Sendable {
     }
 }
 
+private func mcpNanoseconds(_ milliseconds: Int) -> UInt64 {
+    let (value, overflow) = UInt64(max(0, milliseconds)).multipliedReportingOverflow(by: 1_000_000)
+    return overflow ? UInt64.max : value
+}
+
 private func mcpRunWithRequestOptions<Value: Sendable>(
     _ options: MCPRequestOptions?,
     timeoutMessage: @escaping @Sendable (Int) -> String,
@@ -912,10 +1149,13 @@ private func mcpRunWithRequestOptions<Value: Sendable>(
 
     let timeoutController = timeout.map { _ in AIAbortController() }
     let combinedSignal = mergeAbortSignals(externalSignal, timeoutController?.signal)
-    let effectiveOptions = MCPRequestOptions(
-        abortSignal: combinedSignal,
-        transportHeaders: options?.transportHeaders
-    )
+    let clock = options?.resetTimeoutOnProgress == true && timeout != nil ? MCPProgressClock() : nil
+    let effectiveOptions: MCPRequestOptions = {
+        var copy = MCPRequestOptions(abortSignal: combinedSignal, transportHeaders: options?.transportHeaders)
+        copy.onProgress = options?.onProgress
+        copy.progressClock = clock
+        return copy
+    }()
 
     return try await withCheckedThrowingContinuation { continuation in
         let race = MCPRequestRace<Value>(continuation: continuation)
@@ -924,10 +1164,18 @@ private func mcpRunWithRequestOptions<Value: Sendable>(
         }
         let timeoutTask: Task<Void, Never>? = if let timeout, let timeoutController {
             Task {
-                let milliseconds = UInt64(max(0, timeout))
-                let (nanoseconds, overflow) = milliseconds.multipliedReportingOverflow(by: 1_000_000)
+                let duration = mcpNanoseconds(timeout)
                 do {
-                    try await Task.sleep(nanoseconds: overflow ? UInt64.max : nanoseconds)
+                    if let clock {
+                        while true {
+                            let remaining = clock.remaining(duration)
+                            if remaining == 0 { break }
+                            try await Task.sleep(nanoseconds: remaining)
+                        }
+                    } else {
+                        try await Task.sleep(nanoseconds: duration)
+                    }
+                    try Task.checkCancellation()
                     let message = timeoutMessage(timeout)
                     timeoutController.abort(reason: message, reasonName: "TimeoutError")
                     race.resolve(.failure(MCPClientError(message: message)))

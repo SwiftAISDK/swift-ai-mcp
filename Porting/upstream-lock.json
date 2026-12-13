@@ -3,18 +3,18 @@
   "packages": [
     {
       "name": "@ai-sdk/mcp",
-      "reviewedVersion": "2.0.110",
+      "reviewedVersion": "2.0.115",
       "ledgerKind": "provider",
-      "evidence": "`MCPClient`, `MCPHTTPTransport`, `MCPStdioTransport`, `MCPApps`, `MCPClientTests.swift`, `MCPOAuthTests.swift`, `MCPStdioTransportTests.swift`, `MCPModernProtocolTests.swift`; 2026-12-06 delta: Docs/Archive/WeeklyUpstreamAudit20261206.json",
+      "evidence": "Packages/swift-ai-mcp/Porting/upstream-tests.json and Docs/Archive/WeeklyUpstreamAudit20261213.json",
       "reviewStatus": "imported-reviewed-with-gaps",
-      "archiveIntegrity": "sha512-SpisiD5LfXdwSV0PkC3bol+vQR4BsR+p/yZQwyfB+588ekS6KJh3bjGaCKjz+exJWDcPLUpPV25XC6+eM4L9QA==",
-      "sourceRef": "npm:@ai-sdk/mcp@2.0.110",
-      "testRef": "e09573d2b8cf418dc03fe5f2a70ee4278ab2a864",
+      "archiveIntegrity": "sha512-2U3geBPLuyzaWWYlxOqM+8grCxG4utAPnx2/D/ZCgVm1e0JaZPk1inkcTS4SODuhQqKoZSm3tppEFAsXPUT6BA==",
+      "sourceRef": "npm:@ai-sdk/mcp@2.0.115",
+      "testRef": "2c6308e770ace7cbce9d83e953e123571b5119ba",
       "testRefRelationship": "matching-release",
       "contractFamilies": [
         "MCPClient"
       ],
-      "contractReview": "Reviewed the published archive and the matching-release behavior delta. The referenced audit records current translations and retained historical coverage limits."
+      "contractReview": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28. Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
     }
   ]
 }

@@ -54,6 +54,12 @@ public final class MCPStdioTransport: MCPTransport, @unchecked Sendable {
         self.init(config: MCPStdioConfig(command: command, args: args, env: env, cwd: cwd, shell: shell))
     }
 
+    public let sendsCancellationNotification = true
+
+    public func setInboundHandler(_ handler: MCPInboundHandler?) async {
+        await state.setInboundHandler(handler)
+    }
+
     public func setRequestHandler(_ handler: (@Sendable (JSONValue) async -> JSONValue)?) async {
         await state.setRequestHandler(handler)
     }
@@ -64,6 +70,10 @@ public final class MCPStdioTransport: MCPTransport, @unchecked Sendable {
 
     public func request(_ message: JSONValue) async throws -> JSONValue {
         try await state.request(message)
+    }
+
+    public func request(_ message: JSONValue, options: MCPRequestOptions?) async throws -> JSONValue {
+        try await state.request(message, abortSignal: options?.abortSignal)
     }
 
     public func notify(_ message: JSONValue) async throws {
@@ -87,6 +97,9 @@ private actor MCPStdioTransportState {
     init(config: MCPStdioConfig) {
         self.config = config
     }
+
+    private(set) var inboundHandler: MCPInboundHandler?
+    func setInboundHandler(_ handler: MCPInboundHandler?) { inboundHandler = handler }
 
     func setRequestHandler(_ handler: (@Sendable (JSONValue) async -> JSONValue)?) {
         requestHandler = handler
@@ -145,10 +158,15 @@ private actor MCPStdioTransportState {
         self.outputPipe = outputPipe
     }
 
-    func request(_ message: JSONValue) async throws -> JSONValue {
+    func request(_ message: JSONValue, abortSignal: AIAbortSignal? = nil) async throws -> JSONValue {
+        try abortSignal?.throwIfAborted()
         guard let id = message["id"] else {
             throw MCPClientError(message: "StdioMCPTransport request is missing a JSON-RPC id.")
         }
+        let registration = abortSignal?.addAbortHandler { [weak self] _ in
+            Task { await self?.abort(id) }
+        }
+        defer { registration?.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
             pendingRequests[id] = continuation
             do {
@@ -158,6 +176,10 @@ private actor MCPStdioTransportState {
                 continuation.resume(throwing: error)
             }
         }
+    }
+
+    private func abort(_ id: JSONValue) {
+        pendingRequests.removeValue(forKey: id)?.resume(throwing: MCPClientError(message: "Request was aborted"))
     }
 
     func notify(_ message: JSONValue) throws {
@@ -205,6 +227,7 @@ private actor MCPStdioTransportState {
         }
 
         guard message["method"]?.stringValue != nil, message["id"] != nil else {
+            await inboundHandler?(message)
             return
         }
 

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "package": "swift-ai-mcp",
-  "version": "1.5.1",
-  "releaseID": "weekly-upstream-20261206",
+  "version": "1.6.0",
+  "releaseID": "weekly-upstream-20261213",
   "source": {
-    "commit": "dc8154cc9d43964f83fbcb91c9378b3be992c0f9",
-    "baseCommit": "dc8154cc9d43964f83fbcb91c9378b3be992c0f9",
+    "commit": "3952c6803df060bf4bbf729b0908717f1228a11b",
+    "baseCommit": "3952c6803df060bf4bbf729b0908717f1228a11b",
     "workingTree": false,
-    "inputsSHA256": "88a3578f186faee06c0e0a35568011f2f5dc3dace80922669b8772a51934a37a"
+    "inputsSHA256": "f7b6b85f01b82b790b836c46ecfdfcb546ac740f0ac3cef007baba4143dfd606"
   },
   "dependencies": [
     {
@@ -17,27 +17,27 @@
   ],
   "changes": [
     {
-      "id": "weekly-upstream-20261206",
-      "notes": "Forward error results with their error text or error JSON shape and preserve ordinary domain objects. Upstream evidence reviewed against @ai-sdk/mcp 2.0.110.",
-      "compatibility": "Correctness and wire metadata update within the existing public Swift API."
+      "id": "weekly-upstream-20261213",
+      "notes": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28.",
+      "compatibility": "Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
     }
   ],
   "canonicalDirectory": "Packages/swift-ai-mcp",
   "upstream": [
     {
       "name": "@ai-sdk/mcp",
-      "reviewedVersion": "2.0.110",
+      "reviewedVersion": "2.0.115",
       "ledgerKind": "provider",
-      "evidence": "`MCPClient`, `MCPHTTPTransport`, `MCPStdioTransport`, `MCPApps`, `MCPClientTests.swift`, `MCPOAuthTests.swift`, `MCPStdioTransportTests.swift`, `MCPModernProtocolTests.swift`; 2026-12-06 delta: Docs/Archive/WeeklyUpstreamAudit20261206.json",
+      "evidence": "Packages/swift-ai-mcp/Porting/upstream-tests.json and Docs/Archive/WeeklyUpstreamAudit20261213.json",
       "reviewStatus": "imported-reviewed-with-gaps",
-      "archiveIntegrity": "sha512-SpisiD5LfXdwSV0PkC3bol+vQR4BsR+p/yZQwyfB+588ekS6KJh3bjGaCKjz+exJWDcPLUpPV25XC6+eM4L9QA==",
-      "sourceRef": "npm:@ai-sdk/mcp@2.0.110",
-      "testRef": "e09573d2b8cf418dc03fe5f2a70ee4278ab2a864",
+      "archiveIntegrity": "sha512-2U3geBPLuyzaWWYlxOqM+8grCxG4utAPnx2/D/ZCgVm1e0JaZPk1inkcTS4SODuhQqKoZSm3tppEFAsXPUT6BA==",
+      "sourceRef": "npm:@ai-sdk/mcp@2.0.115",
+      "testRef": "2c6308e770ace7cbce9d83e953e123571b5119ba",
       "testRefRelationship": "matching-release",
       "contractFamilies": [
         "MCPClient"
       ],
-      "contractReview": "Reviewed the published archive and the matching-release behavior delta. The referenced audit records current translations and retained historical coverage limits."
+      "contractReview": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28. Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
     }
   ],
   "note": "Independent port. Imported test refs and contract review gaps retain their original status; export is not new upstream parity proof.",
@@ -56,7 +56,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Porting/map.json",
-      "sha256": "074e0c2c7d023f0c3661c51eebb8cc84e7bbfff7e9aeadc3204a248369d19579"
+      "sha256": "eab20e50345cdfb79e53d9b4164432d7fda48a90c268653b51f87a3cdefaadfa"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/README.md",
@@ -68,7 +68,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientActor.swift",
-      "sha256": "637fbbf7f34e17b1a4aff9efa50dd02caef48db249d13bd0c3610e5b6b89d3ad"
+      "sha256": "340a7c28beb4ea8414113824de68546928636a113c45ac1e91747abfb8f1136f"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientHelpers.swift",
@@ -100,7 +100,11 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPHTTPTransport.swift",
-      "sha256": "aaee9448ec71c42bee91a026e2cbc2bfad83e0d730cd1e78b27e6a0b9068207e"
+      "sha256": "ca8f985ecc142a1a840754ad394f71792b7dd51d50a45466bb475a114d97bc23"
+    },
+    {
+      "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPNotifications.swift",
+      "sha256": "35003a141a26b5386cb81b2e3944c247200119372b70c6f5f83681cb59566156"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
@@ -124,15 +128,15 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPSSETransport.swift",
-      "sha256": "ce83e1829ba5092c59d758a5a53ca40750d4c5ef4079e5dfc609cba44b443532"
+      "sha256": "87fa53db28cd9244588472e619a5d53cabec39204ef8f85e272abb64ff378f60"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPStdioTransport.swift",
-      "sha256": "f6540ca1ee4ead05b3638cca8dc4fe29491be762ebe8d7466ae0843dd89782a8"
+      "sha256": "5b32b83a2ecf1bbcea50ca4a8a620a153af9ef1f8c7a8c95478110a14924b3da"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPTypes.swift",
-      "sha256": "a65309aa1dd92c0f136c633f0264099e05c78b845917ec146a312e31c5154354"
+      "sha256": "df56afe6cbda7fefdc13a5318a990ba614e708d4c9caed804a78a394b519bf78"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/WebMCPTransport.swift",
@@ -156,7 +160,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPReleaseErrorTests.swift",
-      "sha256": "8fcd5ddd37148185d7562e19bebe64568907a4f9cb06ad38d955b15f58b0d958"
+      "sha256": "7336376b7d96d1c268f150173a40b160c3ba37ef51601e562a4e2f9af75217c9"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPTransportStreamingTests.swift",
@@ -169,6 +173,10 @@
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPMultiRoundTripTests.swift",
       "sha256": "171cdb9000e2370a66801bd6b0a3c33242c6c5955ec24d2e72bd0fd81554b2f2"
+    },
+    {
+      "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPNotificationTests.swift",
+      "sha256": "9d7514633131ac63ea928802e61076988460b8179027aeaa1f789e59753f3d10"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPOAuth2026Tests.swift",
@@ -189,6 +197,10 @@
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPOAuthTests.swift",
       "sha256": "5ab2ce25584444b39c32019a6f22c20b91ebdc8cd8f1937c366cd9ae9effa814"
+    },
+    {
+      "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPReleaseTransportTests.swift",
+      "sha256": "fdf2dab511e6a65e792a992ba52d7a74c5e4d06ef458c6751668f1c912b527c0"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPStdioTransportTests.swift",

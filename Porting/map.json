@@ -48,6 +48,7 @@
       "Sources/SwiftAIMCP/MCPForwardedTool.swift",
       "Sources/SwiftAIMCP/MCPHTTPHeaders.swift",
       "Sources/SwiftAIMCP/MCPHTTPTransport.swift",
+      "Sources/SwiftAIMCP/MCPNotifications.swift",
       "Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
       "Sources/SwiftAIMCP/MCPOAuthFlow.swift",
       "Sources/SwiftAIMCP/MCPOAuthHelpers.swift",
@@ -67,11 +68,13 @@
       "Tests/SwiftAIMCPTests/MCPHTTPTransportStreamingTests.swift",
       "Tests/SwiftAIMCPTests/MCPModernProtocolTests.swift",
       "Tests/SwiftAIMCPTests/MCPMultiRoundTripTests.swift",
+      "Tests/SwiftAIMCPTests/MCPNotificationTests.swift",
       "Tests/SwiftAIMCPTests/MCPOAuth2026Tests.swift",
       "Tests/SwiftAIMCPTests/MCPOAuthFlowTests.swift",
       "Tests/SwiftAIMCPTests/MCPOAuthMigrationTests.swift",
       "Tests/SwiftAIMCPTests/MCPOAuthTestSupport.swift",
       "Tests/SwiftAIMCPTests/MCPOAuthTests.swift",
+      "Tests/SwiftAIMCPTests/MCPReleaseTransportTests.swift",
       "Tests/SwiftAIMCPTests/MCPStdioTransportTests.swift",
       "Tests/SwiftAIMCPTests/MCPUpstream241Tests.swift",
       "Tests/SwiftAIMCPTests/MCPUpstreamParityNovember2026Tests.swift",
@@ -105,7 +108,7 @@
       "reason": "2026-11-16 parity audit: MCPSSETransport ports the legacy SSE transport; transports reject redirects by default and send the ai-sdk/2.0.99 user-agent; MCPHTTPTransport starts stateless like { type: 'http' }; typed tools(schemas:) port outputSchema extraction. Swift keeps the documented MCPOAuthProvider authorize hook (tokens invalidated before authorize) instead of running auth() inside the transport."
     }
   ],
-  "reviewNote": "2026-11-14: published old/latest source and declarations plus exact matching-release changed tests reviewed independently. Core Extraction V4, explicit URL download hooks, incremental array snapshots and provider-owned telemetry views; MCP discovery network-error propagation, baseUriDomains and strict OAuth endpoint trust. See Docs/WeeklyUpstreamAudit20261114.json for per-package/per-file dispositions. Existing broader product gaps remain; delta review is not full-package or live-service parity.",
+  "reviewNote": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28. Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded. See Porting/upstream-tests.json and Docs/Archive/WeeklyUpstreamAudit20261213.json for release coverage.",
   "canonicalOnlyReferences": [],
   "canonicalDirectory": "Packages/swift-ai-mcp"
 }

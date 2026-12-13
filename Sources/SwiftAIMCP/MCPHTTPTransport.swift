@@ -9,17 +9,24 @@ public struct MCPRequestOptions: Sendable {
     public var abortSignal: AIAbortSignal?
     public var timeoutMilliseconds: Int?
     public var maxTotalTimeoutMilliseconds: Int?
+    public var onProgress: MCPProgressHandler?
+    public var resetTimeoutOnProgress = false
+    var progressClock: MCPProgressClock?
     var transportHeaders: [String: String]?
 
     public init(
         abortSignal: AIAbortSignal? = nil,
         timeoutMilliseconds: Int? = nil,
-        maxTotalTimeoutMilliseconds: Int? = nil
+        maxTotalTimeoutMilliseconds: Int? = nil,
+        onProgress: MCPProgressHandler? = nil,
+        resetTimeoutOnProgress: Bool = false
     ) {
         self.abortSignal = abortSignal
         self.timeoutMilliseconds = timeoutMilliseconds
         self.maxTotalTimeoutMilliseconds = maxTotalTimeoutMilliseconds
         self.transportHeaders = nil
+        self.onProgress = onProgress
+        self.resetTimeoutOnProgress = resetTimeoutOnProgress
     }
 
     init(
@@ -45,6 +52,13 @@ public struct MCPRequestOptions: Sendable {
 }
 
 public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
+    public var dropsAbortedResponses: Bool { isModernProtocol }
+    private let inbound = MCPInboundReceiver()
+
+    public func setInboundHandler(_ handler: MCPInboundHandler?) async {
+        await inbound.install(handler)
+    }
+
     public let supportsProtocolVersionDiscovery = true
     public let waitsForProtocolVersionDiscovery = true
     public let supportsMCPToolParameterHeaders = true
@@ -243,6 +257,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
 
     public func request(_ message: JSONValue, options: MCPRequestOptions?) async throws -> JSONValue {
         let response = try await send(message, options: options)
+        try options?.abortSignal?.throwIfAborted()
         let expectedID = message["id"]?.intValue
         if let responseID = expectedID, let array = response.arrayValue {
             guard let match = array.first(where: { $0["id"]?.intValue == responseID }) else {
@@ -285,7 +300,22 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
                 transport: streamingTransport
             )
             restartInboundSSEAfterAccepted(response.statusCode)
-            return try await handleStreamingResponse(response, expectedID: message["id"]?.intValue, abortSignal: options?.abortSignal)
+            let signal = options?.abortSignal
+            let reader = Task {
+                try await self.handleStreamingResponse(response, expectedID: message["id"]?.intValue, abortSignal: signal)
+            }
+            let registration = signal?.addAbortHandler { _ in reader.cancel() }
+            defer { registration?.cancel() }
+            return try await withTaskCancellationHandler {
+                do {
+                    return try await reader.value
+                } catch {
+                    try signal?.throwIfAborted()
+                    throw error
+                }
+            } onCancel: {
+                reader.cancel()
+            }
         }
 
         let response = try await sendRaw(
@@ -297,8 +327,9 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
             abortSignal: options?.abortSignal,
             expectsRPCResponse: message["id"] != nil
         )
+        try options?.abortSignal?.throwIfAborted()
         restartInboundSSEAfterAccepted(response.statusCode)
-        return try await handleBufferedResponse(response, expectedID: message["id"]?.intValue)
+        return try await handleBufferedResponse(response, expectedID: message["id"]?.intValue, abortSignal: options?.abortSignal)
     }
 
     private func sendNotification(_ message: JSONValue) async throws {
@@ -589,14 +620,14 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         return requestHeaders
     }
 
-    private func handleBufferedResponse(_ response: AIHTTPResponse, expectedID: Int?) async throws -> JSONValue {
+    private func handleBufferedResponse(_ response: AIHTTPResponse, expectedID: Int?, abortSignal: AIAbortSignal? = nil) async throws -> JSONValue {
         if response.statusCode == 202 {
             return .object([:])
         }
 
         let contentType = response.headerValue("content-type") ?? ""
         if contentType.localizedCaseInsensitiveContains("text/event-stream") {
-            let messages = try await parseBufferedSSEMessages(response.body)
+            let messages = try await parseBufferedSSEMessages(response.body, expectedID: expectedID, abortSignal: abortSignal)
             if let expectedID {
                 guard let match = messages.first(where: { isMCPResponse($0, id: expectedID) }) else {
                     throw incompleteSSEError(requestID: expectedID, statusCode: response.statusCode)
@@ -618,19 +649,23 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         )
     }
 
-    private func parseBufferedSSEMessages(_ data: Data) async throws -> [JSONValue] {
+    private func parseBufferedSSEMessages(_ data: Data, expectedID: Int?, abortSignal: AIAbortSignal?) async throws -> [JSONValue] {
         var messages: [JSONValue] = []
         for event in parseServerSentEvents(data) where event.event == nil || event.event == "message" {
+            try abortSignal?.throwIfAborted()
             if let id = event.id {
                 lastInboundEventID = id
             }
             do {
                 let message = try decodeJSONBody(Data(event.data.utf8))
-                if message["method"]?.stringValue != nil, message["id"] != nil, let requestHandler {
+                if message["method"]?.stringValue != nil, message["id"] == nil {
+                    await inbound.deliver(message)
+                } else if message["method"]?.stringValue != nil, let requestHandler {
                     let response = await requestHandler(message)
                     try await sendNotification(response)
                 } else {
                     messages.append(message)
+                    if let expectedID, isMCPResponse(message, id: expectedID) { break }
                 }
             } catch {
                 throw MCPClientError(message: "MCP HTTP Transport Error: Failed to parse message")
@@ -642,14 +677,14 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
     private func handleStreamingResponse(
         _ response: AIHTTPStreamResponse, expectedID: Int?, abortSignal: AIAbortSignal? = nil
     ) async throws -> JSONValue {
+        defer { response.cancelBody() }
+        try abortSignal?.throwIfAborted()
         if response.statusCode == 202 {
-            response.cancelBody()
             return .object([:])
         }
 
         let contentType = response.headerValue("content-type") ?? ""
         if contentType.localizedCaseInsensitiveContains("text/event-stream") {
-            defer { response.cancelBody() }
             let message: JSONValue
             do {
                 message = try await processSSEStream(response.body, expectedID: expectedID)
@@ -668,6 +703,8 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         }
 
         let body = try await collectStreamData(response.body)
+        try abortSignal?.throwIfAborted()
+        try Task.checkCancellation()
         if contentType.isEmpty || contentType.localizedCaseInsensitiveContains("application/json") {
             return try decodeJSONBody(body)
         }
@@ -701,6 +738,11 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
                 throw MCPClientError(message: "MCP HTTP Transport Error: Failed to parse message")
             }
 
+            try Task.checkCancellation()
+            if message["method"]?.stringValue != nil, message["id"] == nil {
+                await inbound.deliver(message)
+                return nil
+            }
             if message["method"]?.stringValue != nil, message["id"] != nil, let requestHandler {
                 let response = await requestHandler(message)
                 try await sendNotification(response)
@@ -802,7 +844,7 @@ actor MCPAuthorizationRecoveryCoordinator {
     }
 }
 /// Upstream `withUserAgentSuffix(headers, 'ai-sdk/<mcp version>', runtime)`.
-let mcpPackageVersion = "2.0.110"
+let mcpPackageVersion = "2.0.115"
 let mcpPackageUserAgent = "ai-sdk/\(mcpPackageVersion)"
 
 func mcpWithUserAgentSuffix(_ headers: [String: String]) -> [String: String] {
@@ -824,4 +866,10 @@ func mcpHTTPStatusLine(_ statusCode: Int) -> String {
     ]
     guard let reason = reasons[statusCode] else { return "\(statusCode)" }
     return "\(statusCode) \(reason)"
+}
+
+private actor MCPInboundReceiver {
+    private var handler: MCPInboundHandler?
+    func install(_ handler: MCPInboundHandler?) { self.handler = handler }
+    func deliver(_ message: JSONValue) async { await handler?(message) }
 }

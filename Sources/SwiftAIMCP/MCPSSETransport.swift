@@ -56,6 +56,12 @@ public final class MCPSSETransport: MCPTransport, @unchecked Sendable {
         )
     }
 
+    public let sendsCancellationNotification = true
+
+    public func setInboundHandler(_ handler: MCPInboundHandler?) async {
+        await state.setInboundHandler(handler)
+    }
+
     public func setRequestHandler(_ handler: (@Sendable (JSONValue) async -> JSONValue)?) async {
         await state.setRequestHandler(handler)
     }
@@ -193,7 +199,10 @@ public final class MCPSSETransport: MCPTransport, @unchecked Sendable {
         }
 
         if message["method"]?.stringValue != nil {
-            guard message["id"] != nil else { return }
+            guard message["id"] != nil else {
+                await state.inboundHandler?(message)
+                return
+            }
             Task { [weak self] in
                 guard let self, let handler = await self.state.requestHandler else { return }
                 let response = await handler(message)
@@ -331,6 +340,9 @@ private actor MCPSSETransportState {
     private var cancelBody: (@Sendable () -> Void)?
     private var pending: [JSONValue: MCPSSEPendingResponse] = [:]
 
+    private(set) var inboundHandler: MCPInboundHandler?
+    func setInboundHandler(_ handler: MCPInboundHandler?) { inboundHandler = handler }
+
     func setRequestHandler(_ handler: (@Sendable (JSONValue) async -> JSONValue)?) {
         requestHandler = handler
     }
@@ -409,8 +421,12 @@ private actor MCPSSETransportState {
         pending.removeValue(forKey: id)
     }
 
-    func resolve(id: JSONValue, with message: JSONValue) {
-        pending.removeValue(forKey: id)?.resolve(.success(message))
+    func resolve(id: JSONValue, with message: JSONValue) async {
+        if let request = pending.removeValue(forKey: id) {
+            request.resolve(.success(message))
+        } else {
+            await inboundHandler?(message)
+        }
     }
 }
 

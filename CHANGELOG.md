@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.1
+## 1.6.0
 
-- Forward error results with their error text or error JSON shape and preserve ordinary domain objects. Upstream evidence reviewed against @ai-sdk/mcp 2.0.110.
-  Compatibility: Correctness and wire metadata update within the existing public Swift API.
+- Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28.
+  Compatibility: Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded.

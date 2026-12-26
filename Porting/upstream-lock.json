@@ -3,18 +3,18 @@
   "packages": [
     {
       "name": "@ai-sdk/mcp",
-      "reviewedVersion": "2.0.115",
+      "reviewedVersion": "2.0.122",
       "ledgerKind": "provider",
-      "evidence": "Packages/swift-ai-mcp/Porting/upstream-tests.json and Docs/Archive/WeeklyUpstreamAudit20261213.json",
+      "evidence": "Packages/swift-ai-mcp/Porting/map.json and the package test suite. Matching-release comparison for 2.0.115 to 2.0.122.",
       "reviewStatus": "imported-reviewed-with-gaps",
-      "archiveIntegrity": "sha512-2U3geBPLuyzaWWYlxOqM+8grCxG4utAPnx2/D/ZCgVm1e0JaZPk1inkcTS4SODuhQqKoZSm3tppEFAsXPUT6BA==",
-      "sourceRef": "npm:@ai-sdk/mcp@2.0.115",
-      "testRef": "2c6308e770ace7cbce9d83e953e123571b5119ba",
+      "archiveIntegrity": "sha512-rqYzyeIV1+2HIAHkFkBupYKPGoRuWO5zIlAv07eNk5fWe6j6xlHSIt85/KtVkcXm8/yetwhhIe1YPaThEoRexg==",
+      "sourceRef": "npm:@ai-sdk/mcp@2.0.122",
+      "testRef": "a57710c493348f2f5f67140938910ea2d23fbfee",
       "testRefRelationship": "matching-release",
       "contractFamilies": [
         "MCPClient"
       ],
-      "contractReview": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28. Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
+      "contractReview": "Forward pagination cursors for resource templates, restrict retries after possible delivery to repeatable tools and guard OAuth metadata and token parsing. Preserve the configured origin for long loopback hosts and reject cross-origin credentials."
     }
   ]
 }

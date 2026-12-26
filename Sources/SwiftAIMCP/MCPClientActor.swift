@@ -358,8 +358,12 @@ public actor MCPClient {
     }
 
     public func callTool(name: String, arguments: JSONValue = .object([:]), options: MCPRequestOptions? = nil) async throws -> MCPCallToolResult {
+        try await callTool(name: name, arguments: arguments, options: options, repeatable: false)
+    }
+
+    private func callTool(name: String, arguments: JSONValue, options: MCPRequestOptions?, repeatable: Bool) async throws -> MCPCallToolResult {
         try assertCapability("tools", method: "tools/call")
-        let result = try await callToolWithRetry(options: options) {
+        let result = try await callToolWithRetry(options: options, repeatable: repeatable) {
             try await self.request(
                 method: "tools/call",
                 params: .object([
@@ -433,7 +437,15 @@ public actor MCPClient {
     }
 
     public func listResourceTemplates(options: MCPRequestOptions? = nil) async throws -> MCPListResourceTemplatesResult {
-        let result = try await request(method: "resources/templates/list", options: options)
+        try await listResourceTemplates(cursor: nil, options: options)
+    }
+
+    public func listResourceTemplates(cursor: String?, options: MCPRequestOptions? = nil) async throws -> MCPListResourceTemplatesResult {
+        let result = try await request(
+            method: "resources/templates/list",
+            params: cursor.map { .object(["cursor": .string($0)]) },
+            options: options
+        )
         return try MCPListResourceTemplatesResult(json: result)
     }
 
@@ -1008,6 +1020,7 @@ public actor MCPClient {
     /// later attempts.
     private func callToolWithRetry(
         options: MCPRequestOptions?,
+        repeatable: Bool,
         execute: () async throws -> JSONValue
     ) async throws -> JSONValue {
         guard maxRetries > 0 else {
@@ -1031,7 +1044,7 @@ public actor MCPClient {
                         cause: error
                     )
                 }
-                guard mcpShouldRetryToolCall(error) else {
+                guard mcpShouldRetryToolCall(error, repeatable: repeatable) else {
                     if tryNumber == 1 { throw error }
                     throw MCPClientError(
                         message: "Failed after \(tryNumber) attempts with non-retryable error: '\(errorMessage)'",
@@ -1064,7 +1077,8 @@ public actor MCPClient {
             let result = try await self.callTool(
                 name: definition.name,
                 arguments: arguments,
-                options: context.abortSignal.map { MCPRequestOptions(abortSignal: $0) }
+                options: context.abortSignal.map { MCPRequestOptions(abortSignal: $0) },
+                repeatable: definition.toolAnnotations?.readOnlyHint == true || definition.toolAnnotations?.idempotentHint == true
             )
             return try mcpTypedToolOutput(result, outputSchema: schema?.outputSchema, toolName: definition.name)
         }
@@ -1215,25 +1229,19 @@ private func mcpRunWithRequestOptions<Value: Sendable>(
     }
 }
 
-private func mcpShouldRetryToolCall(_ error: Error) -> Bool {
-    // Upstream reads `statusCode` from any error object first.
+private func mcpShouldRetryToolCall(_ error: Error, repeatable: Bool) -> Bool {
     let statusCode = (error as? MCPClientError)?.statusCode ?? (error as? AIAPICallError)?.statusCode
     if let status = statusCode {
-        return status == 408 || status == 409 || status == 429 || status >= 500
+        return repeatable && (status == 408 || status == 409 || status == 429 || status >= 500)
     }
-    if let error = error as? MCPClientError, error.code != nil {
-        return false
-    }
-    // Foundation equivalents of the Node/Bun socket error codes upstream
-    // retries (ECONNREFUSED, ECONNRESET, ETIMEDOUT, EPIPE, ...).
+    // A refused connection cannot have delivered the call. A reset or timeout can.
     if let error = error as? URLError {
-        return [.cannotConnectToHost, .networkConnectionLost, .timedOut].contains(error.code)
+        return error.code == .cannotConnectToHost || (repeatable && [.networkConnectionLost, .timedOut].contains(error.code))
     }
     if let error = error as? POSIXError {
-        return [.ECONNREFUSED, .ECONNRESET, .ETIMEDOUT, .EPIPE].contains(error.code)
+        return error.code == .ECONNREFUSED || (repeatable && [.ECONNRESET, .ETIMEDOUT, .EPIPE].contains(error.code))
     }
-    let text = String(describing: error)
-    return ["ConnectionRefused", "ConnectionClosed", "FailedToOpenSocket", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE"].contains { text.contains($0) }
+    return false
 }
 private func mcpRetryErrorMessage(_ error: Error) -> String {
     if let error = error as? MCPClientError { return error.message }

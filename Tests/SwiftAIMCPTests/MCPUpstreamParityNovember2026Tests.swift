@@ -289,9 +289,10 @@ private func connectUpstreamMock(
 // MARK: - Tool-call retries (retryWithExponentialBackoff)
 
 private actor FailsFirstToolCallTransport: MCPTransport {
-    enum Failure: Sendable { case transientHTTP, unlistedHTTP, network, invalidParams, auth, toolResultError, alwaysTransient }
+    enum Failure: Sendable { case transientHTTP, unlistedHTTP, network, refused, nestedRefused, invalidParams, auth, toolResultError, alwaysTransient }
     let failure: Failure
     private(set) var toolCallAttempts = 0
+    private(set) var templateRequests: [JSONValue] = []
 
     init(_ failure: Failure) { self.failure = failure }
 
@@ -308,6 +309,12 @@ private actor FailsFirstToolCallTransport: MCPTransport {
                 "serverInfo": ["name": "retry-test-server", "version": "1.0.0"],
                 "capabilities": ["tools": [:]]
             ]]
+        case "resources/templates/list":
+            templateRequests.append(message)
+            let page: JSONValue = message["params"]?["cursor"] == "page-2"
+                ? ["resourceTemplates": [["uriTemplate": "file:///b/{path}", "name": "second"]]]
+                : ["resourceTemplates": [["uriTemplate": "file:///a/{path}", "name": "first"]], "nextCursor": "page-2"]
+            return ["jsonrpc": "2.0", "id": id, "result": page]
         case "tools/call":
             toolCallAttempts += 1
             if toolCallAttempts == 1 || failure == .alwaysTransient {
@@ -315,6 +322,8 @@ private actor FailsFirstToolCallTransport: MCPTransport {
                 case .transientHTTP, .alwaysTransient: throw MCPClientError(message: "temporary overload", statusCode: 503)
                 case .unlistedHTTP: throw MCPClientError(message: "not retryable by default", statusCode: 418)
                 case .network: throw URLError(.networkConnectionLost)
+                case .refused: throw POSIXError(.ECONNREFUSED)
+                case .nestedRefused: throw MCPClientError(message: "fetch failed", cause: POSIXError(.ECONNREFUSED))
                 case .invalidParams:
                     return ["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "Invalid params"]]
                 case .auth: throw MCPClientError(message: "Unauthorized", statusCode: 401)
@@ -338,6 +347,63 @@ private func retryClient(_ transport: FailsFirstToolCallTransport, maxRetries: I
     return client
 }
 
+private func retryTool(_ client: MCPClient, annotations: JSONValue?) async throws -> AITool {
+    let definition = MCPToolDefinition(name: "retry-tool", inputSchema: ["type": "object", "properties": ["value": ["type": "string"]]], annotations: annotations)
+    let tools = await client.toolsFromDefinitions(.init(tools: [definition]))
+    return try #require(tools["retry-tool"])
+}
+
+@Test func mcpResourceTemplatePagination() async throws {
+    let transport = FailsFirstToolCallTransport(.auth)
+    let client = try await MCPClient.connect(transport: transport, initialInitializeResult: [
+        "protocolVersion": .string(MCPClient.latestLegacyProtocolVersion), "serverInfo": ["name": "mock", "version": "1.0.0"],
+        "capabilities": ["resources": [:]]
+    ], protocolVersionDiscovery: false)
+    let first = try await client.listResourceTemplates()
+    #expect(first.nextCursor == "page-2")
+    #expect(first.resourceTemplates.map(\.name) == ["first"])
+    let second = try await client.listResourceTemplates(cursor: first.nextCursor)
+    #expect(second.nextCursor == nil)
+    #expect(second.resourceTemplates.map(\.name) == ["second"])
+    let requests = await transport.templateRequests
+    #expect(requests.count == 2)
+    #expect(requests[0]["params"] == nil)
+    #expect(requests[1]["params"] == ["cursor": "page-2"])
+}
+
+@Test func mcpToolRetryRespectsAnnotationsAndDelivery() async throws {
+    let scenarios: [(FailsFirstToolCallTransport.Failure, JSONValue?)] = [
+        (.transientHTTP, nil), (.network, nil), (.transientHTTP, ["readOnlyHint": false, "idempotentHint": false]),
+        (.nestedRefused, ["readOnlyHint": true])
+    ]
+    for (failure, hints) in scenarios {
+        let transport = FailsFirstToolCallTransport(failure)
+        let client = try await retryClient(transport, maxRetries: 2)
+        let tool = try await retryTool(client, annotations: hints)
+        await #expect(throws: (any Error).self) { _ = try await tool.execute(["value": "test"]) }
+        #expect(await transport.toolCallAttempts == 1)
+    }
+    let mayHaveRun = FailsFirstToolCallTransport(.transientHTTP)
+    let directClient = try await retryClient(mayHaveRun, maxRetries: 2)
+    await #expect(throws: MCPClientError.self) {
+        try await directClient.callTool(name: "retry-tool", arguments: ["value": "test"])
+    }
+    #expect(await mayHaveRun.toolCallAttempts == 1)
+    for direct in [true, false] {
+        let transport = FailsFirstToolCallTransport(.refused)
+        let client = try await retryClient(transport, maxRetries: 1)
+        if direct {
+            let result = try await client.callTool(name: "retry-tool", arguments: ["value": "test"])
+            #expect(result.content == [["type": "text", "text": "retried successfully"]])
+        } else {
+            let tool = try await retryTool(client, annotations: nil)
+            let result = try await tool.execute(["value": "test"])
+            #expect(result["content"] == [["type": "text", "text": "retried successfully"]])
+        }
+        #expect(await transport.toolCallAttempts == 2)
+    }
+}
+
 @Test func mcpUpstreamToolCallRetriesFollowRetryWithExponentialBackoff() async throws {
     let transient = FailsFirstToolCallTransport(.transientHTTP)
     let noRetry = try await MCPClient.connect(transport: transient, protocolVersionDiscovery: false)
@@ -347,8 +413,9 @@ private func retryClient(_ transport: FailsFirstToolCallTransport, maxRetries: I
     for failure in [FailsFirstToolCallTransport.Failure.transientHTTP, .network] {
         let transport = FailsFirstToolCallTransport(failure)
         let client = try await retryClient(transport, maxRetries: 1)
-        let result = try await client.callTool(name: "retry-tool", arguments: ["value": "test"])
-        #expect(result.rawValue == ["content": [["type": "text", "text": "retried successfully"]], "isError": false])
+        let tool = try await retryTool(client, annotations: failure == .network ? ["idempotentHint": true] : ["readOnlyHint": true])
+        let result = try await tool.execute(["value": "test"])
+        #expect(result == ["content": [["type": "text", "text": "retried successfully"]], "isError": false])
         #expect(await transport.toolCallAttempts == 2)
     }
 
@@ -388,7 +455,9 @@ private func retryClient(_ transport: FailsFirstToolCallTransport, maxRetries: I
     // provider-utils wraps an exhausted retry budget.
     let exhausted = FailsFirstToolCallTransport(.alwaysTransient)
     do {
-        _ = try await retryClient(exhausted, maxRetries: 1).callTool(name: "retry-tool")
+        let client = try await retryClient(exhausted, maxRetries: 1)
+        let tool = try await retryTool(client, annotations: ["readOnlyHint": true])
+        _ = try await tool.execute(["value": "test"])
         Issue.record("Expected exhausted retries")
     } catch let error as MCPClientError {
         #expect(error.message == "Failed after 2 attempts. Last error: temporary overload")

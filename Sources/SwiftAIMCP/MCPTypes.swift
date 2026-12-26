@@ -632,6 +632,7 @@ public struct MCPResourceTemplate: Equatable, Hashable, Sendable {
 
 public struct MCPListResourceTemplatesResult: Equatable, Hashable, Sendable {
     public var resourceTemplates: [MCPResourceTemplate]
+    public var nextCursor: String? { rawValue["nextCursor"]?.stringValue }
     public var metadata: JSONValue?
     public var resultType: String?
     public var rawValue: JSONValue

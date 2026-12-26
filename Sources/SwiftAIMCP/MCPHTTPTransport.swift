@@ -638,7 +638,7 @@ public final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         }
 
         if contentType.isEmpty || contentType.localizedCaseInsensitiveContains("application/json") {
-            return try response.jsonValue()
+            return try decodeJSONBody(response.body)
         }
 
         throw MCPClientError(
@@ -844,7 +844,7 @@ actor MCPAuthorizationRecoveryCoordinator {
     }
 }
 /// Upstream `withUserAgentSuffix(headers, 'ai-sdk/<mcp version>', runtime)`.
-let mcpPackageVersion = "2.0.115"
+let mcpPackageVersion = "2.0.122"
 let mcpPackageUserAgent = "ai-sdk/\(mcpPackageVersion)"
 
 func mcpWithUserAgentSuffix(_ headers: [String: String]) -> [String: String] {

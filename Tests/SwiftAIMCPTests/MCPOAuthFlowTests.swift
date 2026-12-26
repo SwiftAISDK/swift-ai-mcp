@@ -52,6 +52,61 @@ import Testing
     #expect(body["client_name"]?.stringValue == "Swift MCP Client")
     #expect(body["scope"]?.stringValue == "read write")
 }
+
+@Test func mcpOAuthLoopbackTokenEndpointWithLongDotRun() async throws {
+    let host = "foo" + String(repeating: ".", count: 100_000) + "localhost"
+    let origin = "http://\(host):4000"
+    let metadata = MCPOAuthAuthorizationServerMetadata(
+        issuer: origin, authorizationEndpoint: try requireURL(origin + "/authorize"),
+        tokenEndpoint: try requireURL(origin + "/token"), responseTypesSupported: ["code"],
+        codeChallengeMethodsSupported: ["S256"]
+    )
+    let transport = RecordingTransport(response: jsonResponse(#"{"access_token":"local-token","token_type":"Bearer"}"#))
+    let start = ContinuousClock.now
+    let tokens = try await MCPOAuth.exchangeAuthorization(
+        authorizationServerURL: try requireURL(origin), metadata: metadata, clientInformation: try oauthClientInformation(),
+        authorizationCode: "code123", codeVerifier: "verifier123", redirectURI: try requireURL("http://localhost:3000/callback"),
+        transport: transport
+    )
+    #expect(ContinuousClock.now - start < .seconds(1))
+    #expect(tokens.accessToken == "local-token")
+    #expect(tokens.tokenType == "Bearer")
+    let requests = await transport.requests()
+    #expect(requests.count == 1)
+    #expect(requests.first?.url.absoluteString == origin + "/token")
+    #expect(requests.first?.followRedirects == false)
+    #expect(isLoopbackMCPOAuthURL(try requireURL("http://localhost...:4000")))
+    #expect(!isLoopbackMCPOAuthURL(try requireURL("http://localhost.example.com:4000")))
+    let trustedOrigin = try requireURL(origin)
+    for endpoint in ["http://\(host):4001/token", "https://\(host):4000/token", "http://localhost:4000/token"] {
+        let url = try requireURL(endpoint)
+        #expect(throws: MCPClientError.self) {
+            try assertSafeMCPOAuthEndpoint(url, trustedOrigin: trustedOrigin)
+        }
+    }
+}
+
+@Test func mcpOAuthMalformedTokenResponseDoesNotExposeCredentials() async throws {
+    for raw in ["token_type=bearer&access_token=secret-token", #"{"access_token":"secret-token","token_type":"Bearer","__proto__":{}}"#] {
+        let transport = RecordingTransport(response: AIHTTPResponse(statusCode: 200, headers: [:], body: Data(raw.utf8)))
+        do {
+            _ = try await MCPOAuth.exchangeAuthorization(
+                authorizationServerURL: try requireURL("https://auth.example.com"),
+                clientInformation: try oauthClientInformation(),
+                authorizationCode: "code123",
+                codeVerifier: "verifier123",
+                redirectURI: try requireURL("http://localhost:3000/callback"),
+                transport: transport
+            )
+            Issue.record("Expected invalid OAuth JSON")
+        } catch {
+            #expect(!String(describing: error).contains("secret-token"))
+            #expect(!String(reflecting: error).contains("secret-token"))
+            #expect(error is MCPClientError)
+        }
+    }
+}
+
 @Test func mcpOAuthTokenEndpointThrowsParsedServerErrors() async throws {
     let transport = RecordingTransport(response: AIHTTPResponse(
         statusCode: 400,

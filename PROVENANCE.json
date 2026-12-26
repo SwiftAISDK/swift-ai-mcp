@@ -1,43 +1,43 @@
 {
   "schemaVersion": 1,
   "package": "swift-ai-mcp",
-  "version": "1.6.1",
-  "releaseID": "mcp-progress-timeout-recovery-20261213",
+  "version": "1.7.0",
+  "releaseID": "weekly-upstream-20261226",
   "source": {
-    "commit": "8fa7ea8ba68fa46dd91879835d28bb55d0910aaf",
-    "baseCommit": "8fa7ea8ba68fa46dd91879835d28bb55d0910aaf",
+    "commit": "de4bb67254b318779294899983b4e5a98763f260",
+    "baseCommit": "de4bb67254b318779294899983b4e5a98763f260",
     "workingTree": false,
-    "inputsSHA256": "7dfbf5ae61eb072b907451c0ebaa4c578c412fce269b01c900a66d76ad9a69e1"
+    "inputsSHA256": "424cac97e85355c293be45c1bcdd3ef6a08b370de9a384694957c29e7a03ae53"
   },
   "dependencies": [
     {
       "package": "swift-ai-core",
-      "from": "1.3.0"
+      "from": "2.0.0"
     }
   ],
   "changes": [
     {
-      "id": "mcp-progress-timeout-recovery-20261213",
-      "notes": "Exercise the 100 ms inactivity reset and fixed total limit with controlled time, matching the @ai-sdk/mcp 2.0.115 fake-timer scenario.",
-      "compatibility": "Retains all 1.6.0 protocol changes, production timeout behavior, and the Core 1.3.0 minimum."
+      "id": "weekly-upstream-20261226",
+      "notes": "Support cursor-based template pages, limit automatic tool retries and protect OAuth response parsing.",
+      "compatibility": "Potentially non-idempotent calls only retry failures known to precede delivery. Requires SwiftAI core 2.0.0."
     }
   ],
   "canonicalDirectory": "Packages/swift-ai-mcp",
   "upstream": [
     {
       "name": "@ai-sdk/mcp",
-      "reviewedVersion": "2.0.115",
+      "reviewedVersion": "2.0.122",
       "ledgerKind": "provider",
-      "evidence": "Packages/swift-ai-mcp/Porting/upstream-tests.json and Docs/Archive/WeeklyUpstreamAudit20261213.json",
+      "evidence": "Packages/swift-ai-mcp/Porting/map.json and the package test suite. Matching-release comparison for 2.0.115 to 2.0.122.",
       "reviewStatus": "imported-reviewed-with-gaps",
-      "archiveIntegrity": "sha512-2U3geBPLuyzaWWYlxOqM+8grCxG4utAPnx2/D/ZCgVm1e0JaZPk1inkcTS4SODuhQqKoZSm3tppEFAsXPUT6BA==",
-      "sourceRef": "npm:@ai-sdk/mcp@2.0.115",
-      "testRef": "2c6308e770ace7cbce9d83e953e123571b5119ba",
+      "archiveIntegrity": "sha512-rqYzyeIV1+2HIAHkFkBupYKPGoRuWO5zIlAv07eNk5fWe6j6xlHSIt85/KtVkcXm8/yetwhhIe1YPaThEoRexg==",
+      "sourceRef": "npm:@ai-sdk/mcp@2.0.122",
+      "testRef": "a57710c493348f2f5f67140938910ea2d23fbfee",
       "testRefRelationship": "matching-release",
       "contractFamilies": [
         "MCPClient"
       ],
-      "contractReview": "Bound automatic MCP tool pagination, route progress and cancellation, and add acknowledged change subscriptions on protocol 2026-07-28. Client identity stays at 1.0.0. The HTTP user agent follows the 2.0.115 archive. Custom transports retain default implementations and can opt into inbound notifications. Manual pagination stays unbounded."
+      "contractReview": "Forward pagination cursors for resource templates, restrict retries after possible delivery to repeatable tools and guard OAuth metadata and token parsing. Preserve the configured origin for long loopback hosts and reject cross-origin credentials."
     }
   ],
   "note": "Independent port. Imported test refs and contract review gaps retain their original status; export is not new upstream parity proof.",
@@ -56,7 +56,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Porting/map.json",
-      "sha256": "eab20e50345cdfb79e53d9b4164432d7fda48a90c268653b51f87a3cdefaadfa"
+      "sha256": "da596d4f14babef6c3417da9862055144a0ce4846a799396776dbc2c5bcd62f4"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/README.md",
@@ -68,7 +68,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientActor.swift",
-      "sha256": "fd4ec7578ec89c428329f59046534d100a0d003c2f4d61d83b91a5a1af10d190"
+      "sha256": "eecc29c4814c9217558bcd492f9abdf80e44f771bfe57e3a04ef9d10d8953018"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPClientHelpers.swift",
@@ -100,7 +100,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPHTTPTransport.swift",
-      "sha256": "ca8f985ecc142a1a840754ad394f71792b7dd51d50a45466bb475a114d97bc23"
+      "sha256": "107910850c3f8cf46428d5a1e5276dd0c20df7b1a7b8256d8b7e841136522634"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPNotifications.swift",
@@ -108,15 +108,15 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthDiscovery.swift",
-      "sha256": "574e7c14d28992e7b061069cd0c4f40157c01f7dbba20aae79818889a782fc7d"
+      "sha256": "9abf960ce9f3c9d7257c9ef1a9ceb8649b924cb0c82ab4fc82cb3dbee19760cb"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthFlow.swift",
-      "sha256": "d656e5b5f9e321a004878a57f5d6630ab119f58b7f2df968fb56032a476929d2"
+      "sha256": "40b5d5073c708bdc19a8e52c02d9db675ee5bb8acd52517a4b3b142b6c75e9a0"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthHelpers.swift",
-      "sha256": "f3318415073f9f3fcb95e7cfa467f64e415b5349c1284cc70272587b42a0e723"
+      "sha256": "5bd75332c4e908b0c24275aa3d710b08f0b64f5a646521b119e667e9ada42088"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPOAuthToken.swift",
@@ -136,7 +136,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/MCPTypes.swift",
-      "sha256": "df56afe6cbda7fefdc13a5318a990ba614e708d4c9caed804a78a394b519bf78"
+      "sha256": "08ff470c48c4578270309235b2ab16f34927ecb5113b66d70251a323ef53a124"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Sources/SwiftAIMCP/WebMCPTransport.swift",
@@ -152,7 +152,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPClientTests.swift",
-      "sha256": "991e4de40aa9d5347e0a7ab3bdaf9629924551cfcfe4bd56b20fa7eb2625fcc8"
+      "sha256": "10208523e0ef2b970c5793096e517635399fef984f42fda8c8af18f63d133a1a"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPForwardedToolTests.swift",
@@ -160,7 +160,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPReleaseErrorTests.swift",
-      "sha256": "7336376b7d96d1c268f150173a40b160c3ba37ef51601e562a4e2f9af75217c9"
+      "sha256": "f6f249044deeb5531e5074b2f97a2eab7fbbfe11a71bc72a15be70a451abaaf4"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPHTTPTransportStreamingTests.swift",
@@ -184,7 +184,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPOAuthFlowTests.swift",
-      "sha256": "14f3d27feba9f0623458340d18df8fe735a3e202e63d85a49e11e813c7c64582"
+      "sha256": "72a8bcbef5ef99bd947593066c5691277ba4d0e7a962cb9008a676b009e379a7"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPOAuthMigrationTests.swift",
@@ -212,7 +212,7 @@
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/MCPUpstreamParityNovember2026Tests.swift",
-      "sha256": "84f0663dc2acb1fb43fc77e43a45a59ab62c92824c9768eec877ed8383ca609e"
+      "sha256": "d240a0f0510aa0c9c35d537b6bf5041ad36f024eee81e5c44ef5c3f3a055fe78"
     },
     {
       "canonicalPath": "Packages/swift-ai-mcp/Tests/SwiftAIMCPTests/TestSupport.swift",

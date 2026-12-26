@@ -43,7 +43,7 @@ public struct MCPOAuthDiscovery {
         guard (200..<300).contains(response.statusCode) else {
             throw MCPClientError(message: "HTTP \(response.statusCode) trying to load well-known OAuth protected resource metadata.")
         }
-        return try MCPOAuthProtectedResourceMetadata(json: response.jsonValue())
+        return try MCPOAuthProtectedResourceMetadata(json: parseMCPOAuthResponse(response))
     }
 
     public static func discoverProtectedResourceMetadata(
@@ -102,7 +102,7 @@ public struct MCPOAuthDiscovery {
                 )
             }
             return try MCPOAuthAuthorizationServerMetadata(
-                json: response.jsonValue(),
+                json: parseMCPOAuthResponse(response),
                 sourceURL: discoveryURL.url,
                 sourceType: discoveryURL.kind,
                 expectedIssuer: discoveryURL.expectedIssuer

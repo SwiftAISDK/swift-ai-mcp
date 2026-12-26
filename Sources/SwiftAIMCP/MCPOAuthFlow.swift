@@ -229,7 +229,7 @@ public enum MCPOAuth {
             transport: transport,
             resource: resource
         )
-        return try MCPOAuthTokens(json: response.jsonValue())
+        return try MCPOAuthTokens(json: parseMCPOAuthResponse(response))
     }
 
     public static func refreshAuthorization(
@@ -276,7 +276,7 @@ public enum MCPOAuth {
             transport: transport,
             resource: resource
         )
-        var raw = try response.jsonValue()
+        var raw = try parseMCPOAuthResponse(response)
         if raw["refresh_token"]?.stringValue == nil, var object = raw.objectValue {
             object["refresh_token"] = .string(refreshToken)
             raw = .object(object)
@@ -326,7 +326,7 @@ public enum MCPOAuth {
             followRedirects: false
         ), trustedOrigin: trustedOrigin, transport: transport)
         try throwOAuthServerErrorIfNeeded(response)
-        return try MCPOAuthClientInformationFull(json: response.jsonValue())
+        return try MCPOAuthClientInformationFull(json: parseMCPOAuthResponse(response))
     }
 }
 

@@ -260,22 +260,22 @@ private actor MCPTimeoutTestTransport: MCPTransport {
     #expect(sent[0]["params"]?["context"]?["arguments"]?["locale"]?.stringValue == "en")
 }
 
-@Test func mcpClientRetriesTransientToolCallFailuresLikeUpstreamV2() async throws {
+@Test func mcpClientDoesNotResendDirectToolCallsAfterHTTPFailure() async throws {
     let transport = MockMCPTransport(
         capabilities: fullMCPCapabilities(),
         transientToolFailures: 1
     )
     let client = try await MCPClient.connect(transport: transport, maxRetries: 1)
 
-    let result = try await client.callTool(name: "search", arguments: ["query": "retry"])
-    #expect(result.content.first?["text"]?.stringValue == "Result for retry")
-
+    do {
+        _ = try await client.callTool(name: "search", arguments: ["query": "retry"])
+        Issue.record("Expected HTTP 503")
+    } catch let failure as MCPClientError {
+        #expect(failure.statusCode == 503)
+    }
     let sent = await transport.sentMessages()
     #expect(sent.map { $0["method"]?.stringValue } == [
-        "initialize",
-        "notifications/initialized",
-        "tools/call",
-        "tools/call"
+        "initialize", "notifications/initialized", "tools/call"
     ])
 }
 

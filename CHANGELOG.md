@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.1
+## 1.7.0
 
-- Exercise the 100 ms inactivity reset and fixed total limit with controlled time, matching the @ai-sdk/mcp 2.0.115 fake-timer scenario.
-  Compatibility: Retains all 1.6.0 protocol changes, production timeout behavior, and the Core 1.3.0 minimum.
+- Support cursor-based template pages, limit automatic tool retries and protect OAuth response parsing.
+  Compatibility: Potentially non-idempotent calls only retry failures known to precede delivery. Requires SwiftAI core 2.0.0.

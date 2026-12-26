@@ -6,6 +6,16 @@ import SwiftAIProviderUtilities
 import SwiftAI
 
 
+/// Successful OAuth responses can contain credentials. Keep their raw bytes
+/// out of the parsing error, including its associated values.
+func parseMCPOAuthResponse(_ response: AIHTTPResponse) throws -> JSONValue {
+    do {
+        return try decodeJSONBody(response.body)
+    } catch {
+        throw MCPClientError(message: "Invalid OAuth JSON response.", statusCode: response.statusCode)
+    }
+}
+
 func throwOAuthServerErrorIfNeeded(_ response: AIHTTPResponse) throws {
     guard !(200..<300).contains(response.statusCode) else { return }
     if let raw = try? response.jsonValue(), let error = raw["error"]?.stringValue {
@@ -69,10 +79,20 @@ func checkResourceAllowed(requestedResource: URL, configuredResource: URL) -> Bo
     return requestedPath.hasPrefix(configuredPath)
 }
 
+private func matchesMCPOAuthOrigin(_ endpoint: URL, _ origin: URL) -> Bool {
+    // URLComponents can reject a long loopback hostname that URL already parsed.
+    // Compare the parsed authority directly, including the port, in that case.
+    if isSameOrigin(endpoint.absoluteString, origin.absoluteString) { return true }
+    guard let scheme = endpoint.scheme?.lowercased(), scheme == origin.scheme?.lowercased(),
+          let host = endpoint.host, !host.isEmpty, host == origin.host,
+          isLoopbackMCPOAuthURL(origin) else { return false }
+    return endpoint.port == origin.port
+}
+
 func assertSafeMCPOAuthEndpoint(_ endpointURL: URL, trustedOrigin: URL? = nil) throws {
     let scheme = endpointURL.scheme?.lowercased()
     if let trustedOrigin,
-       isSameOrigin(endpointURL.absoluteString, trustedOrigin.absoluteString),
+       matchesMCPOAuthOrigin(endpointURL, trustedOrigin),
        (scheme == "http" || scheme == "https"),
        endpointURL.host?.isEmpty == false {
         return
@@ -95,7 +115,7 @@ func assertSafeMCPOAuthEndpoint(_ endpointURL: URL, trustedOrigin: URL? = nil) t
 
 func isLoopbackMCPOAuthURL(_ url: URL) -> Bool {
     guard let rawHost = url.host?.lowercased(), !rawHost.isEmpty else { return false }
-    let host = rawHost.hasSuffix(".") ? String(rawHost.dropLast()) : rawHost
+    let host = String(rawHost.reversed().drop(while: { $0 == "." }).reversed())
     if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host == "[::1]" {
         return true
     }
@@ -140,7 +160,7 @@ extension Array where Element == URLQueryItem {
 /// native DNS-pinned GET path or an explicitly supplied protected transport.
 func sendMCPOAuthEndpoint(_ request: AIHTTPRequest, trustedOrigin: URL?, transport: any AITransport) async throws -> AIHTTPResponse {
     try assertSafeMCPOAuthEndpoint(request.url, trustedOrigin: trustedOrigin)
-    if let trustedOrigin, isSameOrigin(request.url.absoluteString, trustedOrigin.absoluteString) {
+    if let trustedOrigin, matchesMCPOAuthOrigin(request.url, trustedOrigin) {
         return try await transport.send(request)
     }
     guard transport is URLSessionTransport else {
